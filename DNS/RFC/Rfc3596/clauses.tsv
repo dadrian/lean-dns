@@ -1,4 +1,4 @@
-clause	kind	leanNames	departure
+clause	kind	leanNames	departure	amendedBy
 1	guidance		
 2	guidance		
 2.1	defined	TYPE TYPE.value RDATA	The constructor AAAA, for the class IN alone.

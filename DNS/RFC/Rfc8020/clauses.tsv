@@ -1,4 +1,4 @@
-clause	kind	leanNames	departure
+clause	kind	leanNames	departure	amendedBy
 1	guidance		
 1.1	elsewhere		RFC 2308, 1, for the "denied name": IsQNAME gives it, and Answers takes it as the name of a name error.
 2	defined	Answers	The behaviour that the text says a resolver "should" have. That it may still use data that it has cached below the name is left out.

@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # ./check.sh          builds the Lean, audits its declarations and checks the clause table of each RFC
 # ./check.sh texts    also fetches each RFC and compares it with the hash at the head of its outline
-# It prints one line for each stage and ends with PASS or FAIL.
+# It prints one line for each stage and ends with PASS or FAIL. A line WARN after a stage is a requirement of an RFC
+# that the Lean does not meet or that is not proved, or an amendment that is not transcribed. It does not fail the check.
 set -uo pipefail
 cd "$(dirname "$0")"
 logs=$(mktemp -d) && trap 'rm -rf "$logs"' EXIT
 docs=$(basename -s .lean DNS/RFC/*.lean)
 status=PASS
+warnings=0
 
 stage() { # stage NAME COMMAND…
     local name=$1
     shift
     if "$@" > "$logs/out" 2>&1; then
         echo "PASS $name: $(tail -n 1 "$logs/out")"
+        warnings=$((warnings + $(grep -c '^WARN ' "$logs/out")))
+        grep '^WARN ' "$logs/out" | sed 's/^/    /'
     else
         echo "FAIL $name"
         sed 's/^/    /' "$logs/out"
@@ -41,5 +45,6 @@ for doc in $docs; do
     stage "clauses/$doc" python3 tools/clauses.py check "$doc" < "$logs/declarations"
     [[ ${1:-} != texts ]] || stage "text/$doc" text "$doc"
 done
+[[ $warnings == 0 ]] || echo "$warnings warnings"
 echo $status
 [[ $status == PASS ]]

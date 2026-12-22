@@ -8,7 +8,7 @@ transcribed, with what the RFCs require of the records in a zone, and so are the
 resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
 message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
 yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 191 that rests on `sorry`.
+declaration of 194 that rests on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -60,8 +60,10 @@ DNS/
     Rfc1034/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
+      Requirements.lean  what the RFC requires of the algorithms, proved: so far only in Rfc2308
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
-      clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words
+      clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
+                      clauses of later RFCs that amend it
     Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
@@ -82,18 +84,47 @@ Each RFC also has a clause table, with a row for every numbered clause of the te
 |---|---|
 | defined | the Lean names transcribe the clause |
 | proved | the Lean names are theorems for what the clause asserts |
+| required | a requirement on what the algorithms do, for which the Lean names are theorems; without a name, the Lean is written to meet it and that is not proved |
+| not met | a requirement that the Lean breaks, in the way that the row gives |
 | guidance | prose with nothing to define |
 | elsewhere | covered by another clause or document, which the row names |
 | omitted | left out, for the reason the row gives |
 | pending | not transcribed yet; a name here is a placeholder |
 
-The last column records where the Lean departs from the words of the clause, or which reading was taken where
-the text is unclear.
+A clause may have several rows, where parts of it are of different kinds. A requirement that the Lean is known to
+break is never "pending", which would look like work that has not started.
+
+The column `departure` records where the Lean departs from the words of the clause, or which reading was taken where
+the text is unclear. The column `amendedBy` points to the clauses of later RFCs that change this one.
 
 `tools/clauses.py check` fails if a clause of the outline has no row, a step of a defined algorithm has no
 comment, a named declaration does not exist or is of the wrong kind, a row calls a placeholder defined or proved,
-or a declaration of the module is in no row. The outline is drafted from the RFC Editor's text file, whose
+or a declaration of the module is in no row. It also fails if a required row names anything but a theorem of the
+RFC's `Requirements.lean`, or an amendment points to a clause that does not exist. The outline is drafted from the RFC Editor's text file, whose
 SHA-256 heads it, and completed by hand.
+
+## How requirements are kept track of
+
+The behaviour of the DNS is spread over RFCs that amend each other, so an algorithm can follow its own text and
+break a later one. RFC 1034, 4.3.2, does not ask for the SOA record in a negative answer, and RFC 2308, 3, does. The
+top-level statement cannot show such a fault, because the resolver does not look at that record. So:
+
+1. **Trace the amendments first.** Before an algorithm is transcribed or changed, look for the clauses of later RFCs
+   that change each of its steps, also in RFCs that are not in the repository. The row of the clause points to them in
+   the column `amendedBy`, as in `Rfc2308:3 Rfc4592:3.3.3` for the name server's algorithm, and its departure says
+   which step each one changes.
+2. **Say what is not met.** A requirement that the Lean breaks gets a row "not met" as soon as it is found, before
+   it is repaired.
+3. **Prove each requirement by itself.** A "must" on what the algorithms do gets a theorem of its own in
+   `DNS/RFC/RfcN/Requirements.lean`, where N is the RFC that requires it, and a row "required" that names it. If the
+   theorem turns out false, the row is "not met". The first are `nameError_carriesSOA` and `noData_carriesSOA` of
+   RFC 2308: a negative answer of the name server carries the SOA record of the zone.
+
+`check.sh` prints a line `WARN` for each requirement that is not met or has no finished theorem, and for each amendment
+of a transcribed clause that is itself pending, not met or in an RFC that is not in the repository. These lines do not
+fail the check: they say what is true of the model, and a check that failed on them would be a reason not to write
+them down. No tool checks that a theorem says what its clause says, or that no "must" was overlooked. Both need a
+reader.
 
 ## Checking
 
@@ -104,7 +135,8 @@ This needs Lean, at the version in [lean-toolchain](lean-toolchain) and installe
 [elan](https://github.com/leanprover/elan), Python 3 and, for `texts`, curl.
 
 To add an RFC, create `DNS/RFC/RfcN.lean`, draft its outline with `tools/clauses.py outline TEXT URL`, make its
-table with `tools/clauses.py init RfcN`, and import the module in [DNS.lean](DNS.lean).
+table with `tools/clauses.py init RfcN`, point to it from the clauses that it amends, and import
+the module in [DNS.lean](DNS.lean).
 
 ## Credits
 
