@@ -3,8 +3,8 @@ import DNS.RFC.Rfc4343
 /-!
 # RFC 1034, Domain Names - Concepts and Facilities (November 1987)
 
-The name space, the rule for CNAME records and the division into zones. The two algorithms are declared, without
-bodies, so that the top-level statement in `DNS/Host.lean` can be written against them.
+The name space, the rule for CNAME records and the division into zones. The algorithms of the name server (4.3.2)
+and of the resolver (5.3.3) are in `DNS/RFC/Rfc1034/Algorithms.lean`, since they need the definitions of RFC 4592.
 -/
 namespace DNS.RFC.Rfc1034
 
@@ -17,6 +17,14 @@ def IsSubdomain (sub name : Name) : Prop := Rfc4343.foldName name <:+ Rfc4343.fo
 instance (sub name : Name) : Decidable (IsSubdomain sub name) :=
   inferInstanceAs (Decidable (_ <:+ _))
 
+/-- 3.1: the names of the nodes on the path from the node of the given labels to the root, the given one first. -/
+def ancestorsOf : (labels : List Label) → (labels.map (·.octets.length + 1)).sum + 1 ≤ 255 → List Name
+  | [], h => [⟨[], h⟩]
+  | label :: rest, h => ⟨label :: rest, h⟩ :: ancestorsOf rest (by simp at h; omega)
+
+/-- 3.1: the name and the names of the domains that it is in, from the name itself up to the root. -/
+def ancestors (name : Name) : List Name := ancestorsOf name.labels name.length_le
+
 /-- 3.6.2: if a CNAME record is present at a node, no other data is. -/
 def CNAMEIsAlone (rrs : List RR) : Prop :=
   ∀ rr ∈ rrs, rr.TYPE = .CNAME → rrs.filter (·.NAME ≈ rr.NAME) = [rr]
@@ -28,12 +36,20 @@ of the zone other than its top show it (4.2.1).
 def Zone.IsCut (zone : Zone) (name : Name) : Prop :=
   IsSubdomain name zone.origin ∧ ¬ name ≈ zone.origin ∧ ∃ rr ∈ zone.RRs, rr.TYPE = .NS ∧ rr.NAME ≈ name
 
+instance (zone : Zone) (name : Name) : Decidable (Zone.IsCut zone name) :=
+  inferInstanceAs (Decidable (IsSubdomain name zone.origin ∧ ¬ name ≈ zone.origin ∧
+    ∃ rr ∈ zone.RRs, rr.TYPE = .NS ∧ rr.NAME ≈ name))
+
 /--
 4.2: the zone is authoritative for `name`, which is in the connected region from the top node of the zone down to the
 cuts. The name need not have records, or exist.
 -/
 def Zone.IsAuthoritativeFor (zone : Zone) (name : Name) : Prop :=
   IsSubdomain name zone.origin ∧ ¬ ∃ rr ∈ zone.RRs, Zone.IsCut zone rr.NAME ∧ IsSubdomain name rr.NAME
+
+instance (zone : Zone) (name : Name) : Decidable (Zone.IsAuthoritativeFor zone name) :=
+  inferInstanceAs (Decidable (IsSubdomain name zone.origin ∧
+    ¬ ∃ rr ∈ zone.RRs, Zone.IsCut zone rr.NAME ∧ IsSubdomain name rr.NAME))
 
 /-- 4.2.1: `rr` is an address record for the server that an NS record names. -/
 def IsAddressFor (rr ns : RR) : Prop :=
@@ -59,26 +75,5 @@ structure Zone.WellFormed (zone : Zone) : Prop where
   /-- If the name of a server for a subzone is below the cut, then there is glue for it. -/
   glue : ∀ ns ∈ zone.RRs, Zone.IsCut zone ns.NAME → ∀ NSDNAME, ns.RDATA = .NS NSDNAME →
     IsSubdomain NSDNAME ns.NAME → ∃ rr ∈ zone.RRs, IsAddressFor rr ns
-
-/--
-4.3.2: the algorithm by which a name server that holds `zones` answers `query`. The server gives no recursive
-service and has no cache.
--/
-def NameServer.algorithm (zones : List Zone) (query : Message) : Message := sorry
-
-/-- 5.3.3: what the algorithm leaves to the resolver, such as which of the servers it knows to ask next. -/
-def Resolver.Choice : Type := sorry
-
-/--
-5.3.3: the resolver's algorithm for the records of type `STYPE` at `SNAME`, in the Internet class and from an
-empty cache. `SBELT` is the servers it knows at the start (5.3.2), and `send` gives the response of the name
-server at an address to a query, if one comes.
-
-The value is the records that answer the request, which are none if the name does not exist or has no data of
-the type. It is `none` if the request fails or the algorithm does not end. The transcription will tell these
-cases apart.
--/
-def Resolver.algorithm (SBELT : List Address) (send : Address → Message → Option Message)
-    (choice : Resolver.Choice) (SNAME : Name) (STYPE : TYPE) : Option (List RR) := sorry
 
 end DNS.RFC.Rfc1034
