@@ -25,20 +25,6 @@ open RFC Rfc1034 Rfc4592
 
 /-! ## Deciding the predicates of the documents -/
 
-instance (zone : Zone) (name : Name) : Decidable (Zone.IsCut zone name) :=
-  inferInstanceAs (Decidable (IsSubdomain name zone.origin ∧ ¬ name ≈ zone.origin ∧
-    ∃ rr ∈ zone.RRs, rr.TYPE = .NS ∧ rr.NAME ≈ name))
-
-instance (zone : Zone) (name : Name) : Decidable (Zone.IsAuthoritativeFor zone name) :=
-  inferInstanceAs (Decidable (IsSubdomain name zone.origin ∧
-    ¬ ∃ rr ∈ zone.RRs, Zone.IsCut zone rr.NAME ∧ IsSubdomain name rr.NAME))
-
-instance (zone : Zone) (name : Name) : Decidable (Zone.Exists zone name) :=
-  inferInstanceAs (Decidable (IsSubdomain name zone.origin ∧ ∃ rr ∈ zone.RRs, IsSubdomain rr.NAME name))
-
-instance (name : Name) : Decidable (IsWildcard name) :=
-  inferInstanceAs (Decidable (name.labels.head? = some asterisk))
-
 /-- The name of the server in an NS record. -/
 def nsdname? : RR → Option Name
   | ⟨_, _, _, .NS host⟩ => some host
@@ -271,5 +257,42 @@ theorem serves : net.Serves db where
     rcases zones_cases mem with rfl | rfl
     · exact reachable_root
     · exact reachable_a
+
+/-! ## The two algorithms on this example -/
+
+open Resolver in
+/-- The name server for `a` follows the alias at the wildcard, and answers for `x.a` with the address of `www.a`. -/
+example : (NameServer.algorithm [aZone] (query xA .A 0)).Answer = [{ wildRR with NAME := xA }, wwwRR] := by
+  decide +kernel
+
+open Resolver in
+/-- The name server for the root refers a query for `x.a` to the name server of `a`, with the glue that it has. -/
+example :
+    let response := NameServer.algorithm [rootZone] (query xA .A 0)
+    response.Header.AA = false ∧ response.Answer = [] ∧ response.Authority = [nsRR] ∧
+      response.Additional = [glueRR] := by
+  decide +kernel
+
+open Resolver in
+/-- The name server for `a` says with authority that `www.a` has no AAAA record, and that `y.www.a` does not exist. -/
+example :
+    let nodata := NameServer.algorithm [aZone] (query wwwA .AAAA 0)
+    let missing := NameServer.algorithm [aZone] (query ⟨[label 0x79, label 0x77, label 0x61], by decide⟩ .A 0)
+    nodata.Header.AA = true ∧ nodata.Header.RCODE = .NoError ∧ nodata.Answer = [] ∧
+      missing.Header.AA = true ∧ missing.Header.RCODE = .NameError := by
+  decide +kernel
+
+/--
+A resolver that always takes the first thing it can do finds the address of `x.a`. It asks the address `2`, where
+nothing is, then the root name server at `1`, and then the name server of `a` at `3`.
+
+This is one run for one host, and not a proof of the top-level statement.
+-/
+example : lookup net (fun _ => 0) xA = some [.IPv4 5] := by
+  have A : Resolver.result net.SBELT net.send (fun _ => 0) xA .A = some (.data [wwwRR]) :=
+    Resolver.result_eq 5 (by decide +kernel)
+  have AAAA : Resolver.result net.SBELT net.send (fun _ => 0) xA .AAAA = some (.data []) :=
+    Resolver.result_eq 6 (by decide +kernel)
+  simp [lookup, Resolver.algorithm, A, AAAA, wwwRR, RR.address?]
 
 end DNS.Example

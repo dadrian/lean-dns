@@ -29,6 +29,15 @@ inductive Failure where
 deriving DecidableEq, Repr
 
 /-- 4.1.1: the response to `query` that carries the response code and no records. -/
-def Failure.response (failure : Failure) (query : Message) : Message := sorry
+def Failure.response (failure : Failure) (query : Message) : Message where
+  Header := { query.Header with
+    QR := true, AA := false, TC := false, RA := false
+    RCODE := match failure with
+      | .ServerFailure => .ServerFailure
+      | .Refused => .Refused }
+  Question := query.Question
+  Answer := []
+  Authority := []
+  Additional := []
 
 end DNS.RFC.Rfc1035

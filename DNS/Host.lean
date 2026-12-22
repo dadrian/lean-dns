@@ -1,4 +1,4 @@
-import DNS.RFC.Rfc1034
+import DNS.RFC.Rfc1034.Algorithms
 import DNS.RFC.Rfc1035
 import DNS.RFC.Rfc4592
 
@@ -10,14 +10,15 @@ up to: a resolver that follows RFC 1034, asking name servers that follow RFC 103
 that the zones hold for a host name, although some of the name servers are down, fail or do not hold the zone
 that they are listed for.
 
-The statement is not proved, and the two algorithms that it speaks of are placeholders. The hypotheses were
-reasoned by hand from the texts, and that they are enough is not tested. `DNS/Example.lean` shows that they can be
-met. They hold of the whole database, which is provisional: a
-later statement may ask only for what a lookup of the host touches.
+The statement is not proved. The two algorithms that it speaks of are transcribed in
+`DNS/RFC/Rfc1034/Algorithms.lean`. The hypotheses were reasoned by hand from the texts, and that they are enough is
+not tested. `DNS/Example.lean` shows that they can be met, and runs one lookup. They hold of the whole database,
+which is provisional: a later statement may ask only for what a lookup of the host touches.
 
 ## What the algorithms must do
 
-The hypotheses are enough only if the transcriptions of RFC 1034, 4.3.2 and 5.3.3, do the following.
+The hypotheses are enough only if the transcriptions of RFC 1034, 4.3.2 and 5.3.3, do the following. They are
+written to do each of these, and the clause table of RFC 1034 records where that departs from the text.
 
 - The name server follows a CNAME record at a wildcard (RFC 4592, 3.2 and 3.3.3).
 - The resolver does not bound its work by a fixed number, since a chain of aliases can be of any length.
@@ -67,18 +68,12 @@ def Network.send (net : Network) (to : Address) (query : Message) : Option Messa
     | some .silent => none
     | some (.failure code) => some (code.response query)
 
-/-- The address in an A or AAAA record, and `none` for a record of another type. -/
-def RR.address? : RR → Option Address
-  | ⟨_, .IN, _, .A a⟩ => some (.IPv4 a)
-  | ⟨_, .IN, _, .AAAA a⟩ => some (.IPv6 a)
-  | _ => none
-
 /--
 The addresses that a resolver finds for a host: the "host name to host address translation" of RFC 1034, 5.2.1,
 by the resolver's algorithm (5.3.3) for the A records and for the AAAA records. `choice` is what that algorithm
 leaves to the resolver. The value is `none` if a request fails or does not end.
 -/
-def lookup (net : Network) (choice : Rfc1034.Resolver.Choice) (host : Name) : Option (List Address) := do
+noncomputable def lookup (net : Network) (choice : Rfc1034.Resolver.Choice) (host : Name) : Option (List Address) := do
   let A ← Rfc1034.Resolver.algorithm net.SBELT net.send choice host .A
   let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send choice host .AAAA
   return (A ++ AAAA).filterMap RR.address?
