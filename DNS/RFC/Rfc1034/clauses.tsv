@@ -6,14 +6,14 @@ clause	kind	leanNames	departure
 2.3	pending		
 2.4	pending		
 3	pending		
-3.1	pending		
+3.1	defined	Label Name Name.root IsSubdomain	The null label of the root is implicit at the end of a Name, so a Label is never empty (RFC 2181, 11). The tree is not a type of its own: a node is identified by its name, up to the comparison of RFC 4343, 3, so brothers cannot have the same label. A domain counts as a subdomain of itself. Relative names and the printed form are left out, since they belong to user interfaces and master files.
 3.2	pending		
 3.3	pending		
 3.4	pending		
 3.5	pending		
-3.6	pending		
-3.6.1	pending		
-3.6.2	pending		
+3.6	defined	CLASS TTL RDATA RDATA.TYPE RR RR.TYPE	Only the types within the scope: A, NS, CNAME, SOA and AAAA. HINFO, MX, PTR and the CH form of A are left out. The type is not a field of RR, because the RDATA determines it. The TTL has 31 bits, by RFC 2181, 8.
+3.6.1	omitted		The textual form is a notation of the memo and of master files, which are outside the scope.
+3.6.2	defined	CNAMEIsAlone	The text says that no other data "should" be present; this is read as a requirement, as in RFC 2181, 10.1, which also allows only one CNAME record. How a name server restarts a query at an alias is transcribed with 4.3.2.
 3.7	pending		
 3.7.1	pending		
 3.7.2	pending		
@@ -21,9 +21,9 @@ clause	kind	leanNames	departure
 3.9	pending		
 4	pending		
 4.1	pending		
-4.2	pending		
-4.2.1	pending		
-4.2.2	pending		
+4.2	defined	Zone Zone.IsCut Zone.IsAuthoritativeFor	A Zone is the records that describe it, and not a region of a tree. Its nodes and cuts are read from its NS records, as 4.2.1 says. The parallel trees of the classes are zones with different values of CLASS.
+4.2.1	defined	IsAddressFor Zone.WellFormed	An address record is accepted as glue for any NS record of the zone, although the text speaks of the servers for subzones. Glue is required only if the name of the server is below the cut, as the text says. That the NS records of a cut equal those at the top of the subzone concerns two zones, so it is not required here, but is still to be stated of the whole database, in DNS/Host.lean.
+4.2.2	guidance		
 4.3	pending		
 4.3.1	pending		
 4.3.2	pending	NameServer.algorithm	Declared without a body, for the statement in DNS/Host.lean.

@@ -3,37 +3,40 @@ clause	kind	leanNames	departure
 2	pending		
 2.1	pending		
 2.2	pending		
-2.3	pending		
-2.3.1	pending		
-2.3.2	pending		
-2.3.3	pending		
-2.3.4	pending		
-3	pending		
-3.1	pending		
-3.2	pending		
-3.2.1	pending		
-3.2.2	pending		
-3.2.3	pending		
-3.2.4	pending		
-3.2.5	pending		
-3.3	pending		
-3.3.1	pending		
-3.3.2	pending		
-3.3.3	pending		
-3.3.4	pending		
-3.3.5	pending		
-3.3.6	pending		
-3.3.7	pending		
-3.3.8	pending		
-3.3.9	pending		
-3.3.10	pending		
-3.3.11	pending		
-3.3.12	pending		
-3.3.13	pending		
-3.3.14	pending		
-3.4	pending		
-3.4.1	pending		
-3.4.2	pending		
+2.3	guidance		
+2.3.1	guidance		The syntax is a preference. RFC 2181, 11, says that implementations must not restrict labels to it.
+2.3.2	pending		To be transcribed with the octets of messages. The octets of a name need no order beyond that of nameOctets.
+2.3.3	elsewhere		RFC 4343, 3, for the comparison. A Name keeps the case that it is given.
+2.3.4	defined	Label Name TTL	The TTL may be zero, by RFC 2181, 8, although the text here says positive.
+2.3.4	pending		The limit of UDP messages, to be transcribed with messages.
+3	guidance		
+3.1	defined	Label Name nameOctets	Without compression, which is 4.1.4. The null label is implicit in Name and explicit in nameOctets. The comparison is in RFC 4343, 3.
+3.1	proved	nameOctets_length_le	Name states the limit as a sum over its labels, and this shows that the sum is the length of the octets.
+3.2	guidance		
+3.2.1	defined	RR RR.TYPE RDATA	The fields as values. The type is not a field, because the RDATA determines it. TTL is unsigned, by RFC 2181, 8. That SOA records have a zero TTL is not required, since RFC 2181, 7.2, withdraws it.
+3.2.1	pending		The octets of a record, RDLENGTH among them, to be transcribed with messages.
+3.2.2	defined	TYPE TYPE.value	Only A, NS, CNAME and SOA. The other types are outside the scope, and a record of such a type cannot be written. AAAA is from RFC 3596, 2.1.
+3.2.3	pending		A QTYPE appears only in a question, so this is to be transcribed with messages.
+3.2.4	defined	CLASS CLASS.value	
+3.2.5	pending		A QCLASS appears only in a question, so this is to be transcribed with messages.
+3.3	defined	RDATA	Only the types within the scope. <domain-name> is Name. <character-string> is left out, since no type within the scope has one.
+3.3.1	defined	RDATA	The constructor CNAME.
+3.3.2	omitted		The type is outside the scope: see TYPE.
+3.3.3	omitted		The type is outside the scope: see TYPE.
+3.3.4	omitted		The type is outside the scope: see TYPE.
+3.3.5	omitted		The type is outside the scope: see TYPE.
+3.3.6	omitted		The type is outside the scope: see TYPE.
+3.3.7	omitted		The type is outside the scope: see TYPE.
+3.3.8	omitted		The type is outside the scope: see TYPE.
+3.3.9	omitted		The type is outside the scope: see TYPE.
+3.3.10	omitted		The type is outside the scope: see TYPE.
+3.3.11	defined	RDATA	The constructor NS. The additional section processing belongs to the name server (RFC 1034, 4.3.2).
+3.3.12	omitted		The type is outside the scope: see TYPE.
+3.3.13	defined	RDATA	The constructor SOA. How MINIMUM is used belongs to the name server, and RFC 2308, 4, changes it.
+3.3.14	omitted		The type is outside the scope: see TYPE.
+3.4	guidance		
+3.4.1	defined	RDATA	The constructor A, for the class IN alone. The decimal form of master files is left out.
+3.4.2	omitted		The type is outside the scope: see TYPE.
 3.5	pending		
 3.6	pending		
 4	pending		

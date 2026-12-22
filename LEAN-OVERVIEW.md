@@ -3,8 +3,11 @@
 The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
 needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
-**State: a scaffold.** No RFC is transcribed yet. The top-level statement is written, over placeholders, and
-nothing is proved: 16 of the 18 declarations rest on `sorry`.
+**State: the data, without the algorithms.** Names, resource records and zones are transcribed, with what the RFCs
+require of the records in a zone. Messages, the resolver and the name server are placeholders. The top-level
+statement is written over them and is not proved: 11 of the 46 declarations rest on `sorry`.
+
+`=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
 ## The top-level statement
 

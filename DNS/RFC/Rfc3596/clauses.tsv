@@ -1,8 +1,9 @@
 clause	kind	leanNames	departure
 1	pending		
-2	pending		
-2.1	pending		
-2.2	pending		
+2	guidance		
+2.1	defined	TYPE TYPE.value RDATA	The constructor AAAA, for the class IN alone.
+2.2	defined	RDATA	The address as a value of 128 bits.
+2.2	pending		The order of its octets, to be transcribed with messages.
 2.3	pending		
 2.4	pending		
 2.5	pending		
