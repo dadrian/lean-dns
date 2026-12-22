@@ -1,0 +1,8 @@
+name = "dns"
+defaultTargets = ["DNS"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "DNS"

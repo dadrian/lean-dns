@@ -1,3 +1,91 @@
 # Lean DNS
 
 Someone once said DNS was unmodelable, so I made models model it. We'll see what happens!
+
+The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
+needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
+
+**State: a scaffold.** No RFC is transcribed yet. The top-level statement is written, over placeholders, and
+nothing is proved: 16 of the 18 declarations rest on `sorry`.
+
+## The top-level statement
+
+[DNS/Host.lean](DNS/Host.lean) states what the model is meant to add up to:
+
+```lean
+theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
+    (choice : Rfc1034.Resolver.Choice) (host : Name) :
+    ∃ found, lookup net choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
+```
+
+If the zones are well formed and the name servers serve them, a lookup of a host's addresses ends, whatever the
+resolver chooses on the way, and it finds exactly the addresses that the zones give for the host.
+
+- `lookup` is the resolver's algorithm (RFC 1034, 5.3.3) run for the A records and for the AAAA records, against
+  name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). It is defined, on two placeholders.
+- `Database.HasAddress` is to say what the zones give for a host from the data alone, with no server, message or
+  algorithm. It is a placeholder.
+- `Database.WellFormed` and `Network.Serves` are the hypotheses, and placeholders too. Their comments list what
+  they are expected to hold.
+
+## Layout
+
+```
+DNS/
+  Basic.lean          types that several documents define together
+  Host.lean           ours: the top-level statement
+  RFC/
+    Rfc1034.lean      one module for each RFC, to follow the order of its text
+    Rfc1034/
+      outline.tsv     the numbered clauses of the text, and the steps of its algorithms
+      clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words
+    Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc8020.lean, each with its folder
+tools/
+  clauses.py          drafts an outline from an RFC's text, and checks a clause table
+  Audit.lean          lists the declarations, and which of them rest on sorry
+check.sh
+```
+
+What transcribes an RFC goes under `DNS/RFC`. What is ours, and transcribes no document, stays in `DNS`.
+
+## How the Lean maps to the RFCs
+
+Each RFC has a module that follows the order of its text. The comment of a definition begins with the number of
+its clause (`/-- 4.3.2: … -/`), and each numbered step of an algorithm is marked by a comment (`-- 3a.`).
+
+Each RFC also has a clause table, with a row for every numbered clause of the text. A row has a kind:
+
+| Kind | Meaning |
+|---|---|
+| defined | the Lean names transcribe the clause |
+| proved | the Lean names are theorems for what the clause asserts |
+| guidance | prose with nothing to define |
+| elsewhere | covered by another clause or document, which the row names |
+| omitted | left out, for the reason the row gives |
+| pending | not transcribed yet; a name here is a placeholder |
+
+The last column records where the Lean departs from the words of the clause, or which reading was taken where
+the text is unclear.
+
+`tools/clauses.py check` fails if a clause of the outline has no row, a step of a defined algorithm has no
+comment, a named declaration does not exist or is of the wrong kind, a row calls a placeholder defined or proved,
+or a declaration of the module is in no row. The outline is drafted from the RFC Editor's text file, whose
+SHA-256 heads it, and completed by hand.
+
+## Checking
+
+    ./check.sh          # build, audit, clause tables
+    ./check.sh texts    # also fetch each RFC and compare it with the hash in its outline
+
+This needs Lean, at the version in [lean-toolchain](lean-toolchain) and installed by
+[elan](https://github.com/leanprover/elan), Python 3 and, for `texts`, curl.
+
+To add an RFC, create `DNS/RFC/RfcN.lean`, draft its outline with `tools/clauses.py outline TEXT URL`, make its
+table with `tools/clauses.py init RfcN`, and import the module in [DNS.lean](DNS.lean).
+
+## Credits
+
+The layout by document, the clause tables and the two tools follow the note
+[000014-standards](https://github.com/anthropics/crypto-notes/tree/main/notes/000014-standards) of
+anthropics/crypto-notes, which does the same for cryptographic standards. `tools/clauses.py` and
+`tools/Audit.lean` are adapted from it under the MIT License ([tools/LICENSE-crypto-notes](tools/LICENSE-crypto-notes)).
