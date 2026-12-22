@@ -3,8 +3,8 @@ import DNS.RFC.Rfc4343
 /-!
 # RFC 2181, Clarifications to the DNS Specification (July 1997)
 
-RRSets, TTLs and the ranking of data. Zone cuts and the rule for CNAME records are in `DNS/RFC/Rfc1034.lean`, beside the text that this
-document clarifies.
+RRSets, TTLs and the ranking of data. Zone cuts and the rule for CNAME records are in `DNS/RFC/Rfc1034.lean`, beside
+the text that this document clarifies.
 -/
 namespace DNS.RFC.Rfc2181
 
@@ -52,7 +52,8 @@ def received (authoritative : Bool) (rrset : List RR) : List RR :=
 
 private theorem lowest_spec (rrs : List RR) (start : TTL) :
     let lowest := rrs.foldl (fun lowest other => min lowest other.TTL) start
-    lowest ≤ start ∧ (∀ rr ∈ rrs, lowest ≤ rr.TTL) ∧ (lowest = start ∨ ∃ rr ∈ rrs, lowest = rr.TTL) := by
+    lowest ≤ start ∧ (∀ rr ∈ rrs, lowest ≤ rr.TTL) ∧
+      (lowest = start ∨ ∃ rr ∈ rrs, lowest = rr.TTL) := by
   induction rrs generalizing start with
   | nil => simp
   | cons rr rrs ih =>
@@ -68,7 +69,8 @@ private theorem lowest_spec (rrs : List RR) (start : TTL) :
 
 /-- 5.2: the TTL that a set is given is that of one of its records, and none of its records has a lower one. -/
 theorem withLowestTTL_lowest (rrset : List RR) :
-    ∀ rr ∈ withLowestTTL rrset, (∃ other ∈ rrset, rr.TTL = other.TTL) ∧ ∀ other ∈ rrset, rr.TTL ≤ other.TTL := by
+    ∀ rr ∈ withLowestTTL rrset,
+      (∃ other ∈ rrset, rr.TTL = other.TTL) ∧ ∀ other ∈ rrset, rr.TTL ≤ other.TTL := by
   simp only [withLowestTTL, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
   intro rr mem
   obtain ⟨_, all, attained⟩ := lowest_spec rrset rr.TTL
