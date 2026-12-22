@@ -8,8 +8,10 @@ transcribed, with what the RFCs require of the records in a zone, and so are the
 resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
 message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
 yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 259 that rests on `sorry`. Its proof is under way: [PROOF-PLAN.md](PROOF-PLAN.md) has the plan, and
-says which parts are proved.
+declaration of 284 that rests on `sorry`. Its proof is under way: [PROOF-PLAN.md](PROOF-PLAN.md) has the plan, and
+says which parts are proved. One half is proved, as `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean):
+a lookup that does not fail finds exactly the addresses that the zones give. That a lookup does not fail when the
+limit is large enough is not proved.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 

@@ -3,8 +3,10 @@
 This is the plan for proving the top-level statement of [DNS/Host.lean](DNS/Host.lean). It says what is proved,
 what is not, and why the remaining steps are expected to go through. The lemmas are under `DNS/Lookup`.
 
-**State: parts 1 and 2 of five are proved. The theorem itself still rests on `sorry`.** No counterexample was
-found, by hand or by search (see "What was checked before proving").
+**State: parts 1 to 4 of five are proved. The theorem itself still rests on `sorry`.** What is proved gives the
+safety half in full, as `lookup_sound`: a lookup that does not fail finds exactly the addresses that the zones
+give. What is left is liveness, part 5: that a lookup does not fail when the limit is large enough. No
+counterexample was found, by hand or by search (see "What was checked before proving").
 
 ## The shape of the proof
 
@@ -37,10 +39,10 @@ zone gives nothing (the name error); a CNAME record of the database, followed by
 name (`Chain`); or exactly the records of the type that the authoritative zone gives (`DataAt`). Step 3c is
 shown to compute the closest encloser and the source of synthesis of RFC 4592 (`sourceOfSynthesis_eq_some`).
 
-### Part 3. What the resolver makes of a response (not proved)
+### Part 3. What the resolver makes of a response (proved: `DNS/Lookup/Response.lean`)
 
-For `response = NameServer.algorithm zones (query SNAME STYPE n)` with STYPE one of A and AAAA, from
-`search_spec` by cases on `analyze`:
+`analyze_honest`: for `response = NameServer.algorithm zones (query SNAME STYPE n)` with STYPE one of A and AAAA,
+from `search_spec` by cases on `analyze`:
 
 - `.answer (.data rrs) _`: the addresses in `rrs` are exactly the addresses of SNAME of that type.
 - `.answer .nameError _`: SNAME has no address.
@@ -49,7 +51,7 @@ For `response = NameServer.algorithm zones (query SNAME STYPE n)` with STYPE one
 - in both, every record to be cached is true (`CacheOK` below).
 - a failure response (`Rfc1035.Failure.response`) is `.bizarre`.
 
-### Part 4. Safety of the resolver (not proved)
+### Part 4. Safety of the resolver (proved: `DNS/Lookup/Safety.lean`)
 
 The invariant on the cache, `CacheOK answers`: each record of `answers` in the Internet class is either a CNAME
 record whose owner is an alias for its target, or one of the records that the authoritative zone gives for its
@@ -57,8 +59,11 @@ owner, which is no alias, together with all the records of the same type that th
 Only `answers` matters: a wrong or missing delegation can only lead the resolver to another honest name server.
 
 `request_safe`, by induction on the counter, for `request` and `ask` together: from a cache that is `CacheOK`,
-the cache stays `CacheOK`, and a result that is not `.failure` is the truth for SNAME and STYPE. Step 1 of the
-resolver is where the completeness in `CacheOK` is used.
+the cache stays `CacheOK`, and a result that is not `.failure` is the truth for SNAME and STYPE (`ResultOK`).
+Step 1 of the resolver is where the completeness in `CacheOK` is used.
+
+`lookup_sound` follows: if `lookup net limit choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
+Its hypotheses are `Database.WellFormed` and `Serves.only` alone.
 
 ### Part 5. Liveness (not proved; the hard part)
 
@@ -109,5 +114,10 @@ The top-level statement follows with `E` at the highest level among the zones, f
 
 ## Not decided here
 
-Nothing in parts 1 and 2 needed a change to a definition, a hypothesis or an algorithm. If a later part does,
-the counterexample goes to the owner of the repository first.
+Nothing in parts 1 to 4 needed a change to a definition, a hypothesis or an algorithm. If part 5 does, the
+counterexample goes to the owner of the repository first.
+
+Two changes to the algorithms are under discussion elsewhere (the name error at the end of an alias chain, RFC
+6604, and caching only the records at SNAME in step 4c, RFC 2181, 5.4.1). The first would change the second case
+of `search_spec` and the alias case of `analyze_respond`. The second would shorten `Chain.cacheOK` and change the
+alias case of `request_safe`. Neither changes the plan.

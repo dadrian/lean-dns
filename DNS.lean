@@ -14,3 +14,5 @@ import DNS.Example
 import DNS.Lookup.Names
 import DNS.Lookup.Zones
 import DNS.Lookup.NameServer
+import DNS.Lookup.Response
+import DNS.Lookup.Safety
