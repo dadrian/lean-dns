@@ -5,30 +5,33 @@ clause	kind	leanNames	departure
 4	pending		
 4.1	pending		
 4.2	pending		
-5	pending		
+5	defined	SameData RRSet NoDuplicates	A server should suppress duplicate records; NoDuplicates states that there are none. Names in the data are compared without regard to case, by RFC 1035, 2.3.3.
 5.1	pending		
-5.2	pending		
-5.3	pending		
-5.3.1	pending		
-5.3.2	pending		
+5.2	defined	SameTTL	The requirement on the records of one source.
+5.2	pending		What a client does with TTLs that differ, to be transcribed with the resolver.
+5.3	omitted		DNSSEC is outside the scope.
+5.3.1	omitted		DNSSEC is outside the scope.
+5.3.2	omitted		DNSSEC is outside the scope.
 5.4	pending		
 5.4.1	pending		
 5.5	pending		
-6	pending		
-6.1	pending		
-6.2	pending		
+6	elsewhere		RFC 1034, 4.2 and 4.2.1: Zone, Zone.IsCut and Zone.IsAuthoritativeFor.
+6.1	elsewhere		RFC 1034, 4.2.1, for the mandatory records: Zone.WellFormed. A cut and the names below it belong to the child zone in Zone.IsAuthoritativeFor.
+6.1	pending		What a server answers at a zone cut, to be transcribed with the name server.
+6.2	omitted		DNSSEC is outside the scope.
 7	pending		
 7.1	pending		
 7.2	pending		
 7.3	pending		
-8	pending		
+8	defined	TTL fieldOfTTL ttlOfField	ttlOfField cuts the field to its low 31 bits only when the bit above them is zero, so nothing is lost. The upper bound that an implementation is free to place on a TTL is left out.
+8	proved	ttlOfField_fieldOfTTL	
 9	pending		
 10	pending		
-10.1	pending		
+10.1	elsewhere		RFC 1034, 3.6.2: CNAMEIsAlone, without the exception for SIG, NXT and KEY records, since DNSSEC is outside the scope.
 10.1.1	pending		
 10.2	pending		
 10.3	pending		
-11	pending		
+11	defined	Label Name Name.root	A label is any octets, from 1 to 63 of them. The 255 octets of a name are counted as in RFC 1035, 3.1, with the length octets and the null label.
 12	pending		
 13	pending		
 14	pending		
