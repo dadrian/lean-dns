@@ -7,7 +7,7 @@ clause	kind	leanNames	departure
 4.2	omitted		Ports are not modelled.
 5	defined	SameData RRSet NoDuplicates	A server should suppress duplicate records; NoDuplicates states that there are none. Names in the data are compared without regard to case, by RFC 1035, 2.3.3.
 5	proved	RRSet_congr	
-5.1	pending		That a response has the whole set or is marked as truncated, to be transcribed with the name server.
+5.1	elsewhere		RFC 1034, 4.3.2: steps 3a and 3c of NameServer.search copy every record that matches. A response that is cut is in 9.
 5.2	defined	SameTTL withLowestTTL received	SameTTL is the requirement on the records of one source, and received is what a client does with a set that breaks it. That the client then asks an authoritative source belongs to the resolver.
 5.2	proved	withLowestTTL_lowest received_sameTTL	
 5.3	omitted		DNSSEC is outside the scope.
@@ -15,10 +15,10 @@ clause	kind	leanNames	departure
 5.3.2	omitted		DNSSEC is outside the scope.
 5.4	defined	IsKept	A relation, because the text leaves the choice between sets of equal rank to the server. That it may take over a new TTL for an identical set is the case where the new set is kept.
 5.4.1	defined	Source Source.trust Source.MayAnswer IsKept	The text says that a server "should consider" the ranking; IsKept requires it. The last group has three sources of equal trust. Data authenticated by DNSSEC is outside the scope. How a conflict between the glue of two zones is settled is left out.
-5.5	pending		That a set occurs once in a reply, to be transcribed with messages.
+5.5	defined	SentOnce	Stated of the records, so a set whose records are divided between two sections is not excluded. It is not shown that the responses of RFC 1034, 4.3.2, satisfy this. AXFR is outside the scope.
 6	elsewhere		RFC 1034, 4.2 and 4.2.1: Zone, Zone.IsCut and Zone.IsAuthoritativeFor.
 6.1	elsewhere		RFC 1034, 4.2.1, for the mandatory records: Zone.WellFormed. A cut and the names below it belong to the child zone in Zone.IsAuthoritativeFor.
-6.1	pending		What a server answers at a zone cut, to be transcribed with the name server.
+6.1	elsewhere		RFC 1034, 4.3.2: NameServer.search answers with a referral, without AA, for a name at or below a cut, unless the server also holds the zone below it.
 6.2	omitted		DNSSEC is outside the scope.
 7	guidance		
 7.1	elsewhere		RFC 2308, 3, which requires the SOA record in the authority section of a negative answer.
@@ -26,13 +26,14 @@ clause	kind	leanNames	departure
 7.3	omitted		Which name server is the primary one is not modelled.
 8	defined	TTL fieldOfTTL ttlOfField	ttlOfField cuts the field to its low 31 bits only when the bit above them is zero, so nothing is lost. The upper bound that an implementation is free to place on a TTL is left out.
 8	proved	ttlOfField_fieldOfTTL	
-9	pending		To be transcribed with messages.
+9	defined	IsCutTo	A relation, because the text leaves open how much of a set is left. The answer and authority sections are taken to be what is required, and the additional section to be extra. That a client ignores a response with TC set, and asks again by other means, is left out, since messages have no size in RFC 1034, 4.3.2.
+9	proved	isCutTo_self	
 10	guidance		
 10.1	elsewhere		RFC 1034, 3.6.2: CNAMEIsAlone, without the exception for SIG, NXT and KEY records, since DNSSEC is outside the scope.
 10.1.1	guidance		
 10.2	omitted		PTR records are outside the scope: see TYPE.
 10.3	elsewhere		DNS/Host.lean requires that the name in an NS record is not an alias (Database.WellFormed). That the name has at least one address record is not required there. MX records are outside the scope.
-10.3	pending		Additional section processing, to be transcribed with the name server (RFC 1034, 4.3.2).
+10.3	elsewhere		RFC 1034, 4.3.2, for additional section processing: NameServer.addresses adds address records and no CNAME records.
 11	defined	Label Name Name.root	A label is any octets, from 1 to 63 of them. The 255 octets of a name are counted as in RFC 1035, 3.1, with the length octets and the null label.
 12	guidance		
 13	guidance		

@@ -2,6 +2,7 @@ import DNS.Basic
 import DNS.RFC.Rfc1034
 import DNS.RFC.Rfc1034.Algorithms
 import DNS.RFC.Rfc1035
+import DNS.RFC.Rfc1035.Message
 import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc3596

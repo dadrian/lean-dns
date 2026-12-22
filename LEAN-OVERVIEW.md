@@ -3,12 +3,12 @@
 The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
 needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
-**State: the data and the two algorithms, without the proof.** Names, resource records, zones and messages are
+**State: the data, the messages and the two algorithms, without the proof.** Names, resource records and zones are
 transcribed, with what the RFCs require of the records in a zone, and so are the name server's algorithm and the
-resolver's. So are the octets of names and records, the ranking of received data and what a cached negative answer
-covers, which the two algorithms do not use yet. The octets of a whole message are not. The top-level statement is
-written over the algorithms, with its hypotheses, and is not proved: it is the one declaration of 163 that rests on
-`sorry`.
+resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
+message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
+yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
+declaration of 190 that rests on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -59,6 +59,7 @@ DNS/
     Rfc1034.lean      one module for each RFC, to follow the order of its text
     Rfc1034/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
+                      (Rfc1035/Message.lean is another, with the octets of a message)
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words
     Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, each with its folder

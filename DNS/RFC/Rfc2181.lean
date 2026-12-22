@@ -135,6 +135,42 @@ the other.
 def IsKept (cached new kept : Source × List RR) : Prop :=
   (kept = cached ∧ new.1.trust ≤ cached.1.trust) ∨ (kept = new ∧ cached.1.trust ≤ new.1.trust)
 
+/--
+5.5: no RRSet is more than once in the reply, whether in one section or in two. This is said of the records: no two of
+them have label, class, type and data all equal.
+-/
+def SentOnce (reply : Message) : Prop := NoDuplicates (reply.Answer ++ reply.Authority ++ reply.Additional)
+
+/--
+9: `sent` is a response that a server may send in place of `whole`, when `whole` does not fit. RRSets of the additional
+section may be left out, each in its entirety. The TC bit is set exactly if something is missing from the answer or
+from the authority section, and then a part of an RRSet may be left. By RFC 1035, 6.2, the response is cut from its end.
+-/
+structure IsCutTo (whole sent : Message) : Prop where
+  Header : { sent.Header with TC := whole.Header.TC } = whole.Header
+  Question : sent.Question = whole.Question
+  Answer : sent.Answer <+: whole.Answer
+  Authority : sent.Authority <+: whole.Authority
+  Additional : sent.Additional.Sublist whole.Additional
+  /-- The cut starts at the end: what follows a section that is cut is gone. -/
+  fromEnd : (sent.Answer = whole.Answer ∨ sent.Authority = []) ∧
+    (sent.Answer = whole.Answer ∧ sent.Authority = whole.Authority ∨ sent.Additional = [])
+  /-- An RRSet of the additional section is left out in its entirety or not at all. -/
+  entire : ∀ rr ∈ sent.Additional, RRSet sent.Additional rr.NAME rr.CLASS rr.TYPE =
+    RRSet whole.Additional rr.NAME rr.CLASS rr.TYPE
+  /-- The TC bit is set only when a required RRSet is not there in its entirety. -/
+  TC : sent.Header.TC = true ↔ ¬ (sent.Answer = whole.Answer ∧ sent.Authority = whole.Authority)
+
+/-- 9: a response that is sent whole has the TC bit clear. -/
+theorem isCutTo_self (message : Message) : IsCutTo message message ↔ message.Header.TC = false := by
+  constructor
+  · intro h
+    have := h.TC
+    simpa using this
+  · intro h
+    exact ⟨rfl, rfl, List.prefix_refl _, List.prefix_refl _, List.Sublist.refl _, by simp, fun _ _ => rfl,
+      by simp [h]⟩
+
 /-- 8: the 32 bit field that transmits a TTL. Its most significant bit is zero, and the TTL is the other 31. -/
 def fieldOfTTL (ttl : TTL) : BitVec 32 := 0#1 ++ ttl
 
