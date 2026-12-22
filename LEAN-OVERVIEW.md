@@ -5,7 +5,7 @@ needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolv
 
 **State: the data, without the algorithms.** Names, resource records and zones are transcribed, with what the RFCs
 require of the records in a zone. Messages, the resolver and the name server are placeholders. The top-level
-statement is written over them, with its hypotheses, and is not proved: 13 of the 63 declarations rest on `sorry`.
+statement is written over them, with its hypotheses, and is not proved: 17 of the 104 declarations rest on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -33,8 +33,10 @@ servers may be broken: down, silent, failing, or without the zone they are liste
 - `Network.Serves` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
   each zone the resolver can reach at least one that works.
 
-The hypotheses were reasoned by hand from the texts and are not tested. The head of [DNS/Host.lean](DNS/Host.lean)
-lists what they require of the two algorithms, and which choices are provisional.
+The hypotheses were reasoned by hand from the texts, and that they are enough is not tested. They do not contradict
+each other: [DNS/Example.lean](DNS/Example.lean) proves them of a small database with a wildcard alias and
+incomplete glue, and of a network with a server that is down and one that fails. The head of
+[DNS/Host.lean](DNS/Host.lean) lists what they require of the two algorithms, and which choices are provisional.
 
 ## Layout
 
@@ -42,6 +44,7 @@ lists what they require of the two algorithms, and which choices are provisional
 DNS/
   Basic.lean          types that several documents define together
   Host.lean           ours: the top-level statement
+  Example.lean        ours: a database and a network that meet its hypotheses
   RFC/
     Rfc1034.lean      one module for each RFC, to follow the order of its text
     Rfc1034/

@@ -11,7 +11,8 @@ that the zones hold for a host name, although some of the name servers are down,
 that they are listed for.
 
 The statement is not proved, and the two algorithms that it speaks of are placeholders. The hypotheses were
-reasoned by hand from the texts and are not tested. They hold of the whole database, which is provisional: a
+reasoned by hand from the texts, and that they are enough is not tested. `DNS/Example.lean` shows that they can be
+met. They hold of the whole database, which is provisional: a
 later statement may ask only for what a lookup of the host touches.
 
 ## What the algorithms must do

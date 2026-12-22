@@ -8,3 +8,4 @@ import DNS.RFC.Rfc4343
 import DNS.RFC.Rfc4592
 import DNS.RFC.Rfc8020
 import DNS.Host
+import DNS.Example
