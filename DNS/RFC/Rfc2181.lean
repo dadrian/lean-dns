@@ -3,7 +3,7 @@ import DNS.RFC.Rfc4343
 /-!
 # RFC 2181, Clarifications to the DNS Specification (July 1997)
 
-RRSets and TTLs. Zone cuts and the rule for CNAME records are in `DNS/RFC/Rfc1034.lean`, beside the text that this
+RRSets, TTLs and the ranking of data. Zone cuts and the rule for CNAME records are in `DNS/RFC/Rfc1034.lean`, beside the text that this
 document clarifies.
 -/
 namespace DNS.RFC.Rfc2181
@@ -22,6 +22,13 @@ def SameData {c d : CLASS} : RDATA c → RDATA d → Prop
 def RRSet (rrs : List RR) (NAME : Name) (CLASS : CLASS) (TYPE : TYPE) : List RR :=
   rrs.filter fun rr => rr.NAME ≈ NAME ∧ rr.CLASS = CLASS ∧ rr.TYPE = TYPE
 
+/-- 5: the records of a set are the same for every way to write its name in upper and lower case. RFC 4343, 4.2. -/
+theorem RRSet_congr (rrs : List RR) {a b : Name} (h : a ≈ b) (CLASS : CLASS) (TYPE : TYPE) :
+    RRSet rrs a CLASS TYPE = RRSet rrs b CLASS TYPE := by
+  have (rr : RR) : rr.NAME ≈ a ↔ rr.NAME ≈ b :=
+    ⟨fun e => Setoid.trans e h, fun e => Setoid.trans e (Setoid.symm h)⟩
+  simp [RRSet, this]
+
 /-- 5: no two of the records have label, class, type and data all equal. -/
 def NoDuplicates (rrs : List RR) : Prop :=
   rrs.Pairwise fun a b => ¬ (a.NAME ≈ b.NAME ∧ a.CLASS = b.CLASS ∧ a.TYPE = b.TYPE ∧ SameData a.RDATA b.RDATA)
@@ -29,6 +36,102 @@ def NoDuplicates (rrs : List RR) : Prop :=
 /-- 5.2: the TTLs of all the records in an RRSet are the same. -/
 def SameTTL (rrs : List RR) : Prop :=
   ∀ a ∈ rrs, ∀ b ∈ RRSet rrs a.NAME a.CLASS a.TYPE, a.TTL = b.TTL
+
+/-- 5.2: the records of an RRSet, as if each TTL had been set to the lowest TTL in the set. -/
+def withLowestTTL (rrset : List RR) : List RR :=
+  rrset.map fun rr => { rr with TTL := rrset.foldl (fun lowest other => min lowest other.TTL) rr.TTL }
+
+/--
+5.2: what a client keeps of an RRSet that it receives. If the TTLs differ, it ignores a set that is not from an
+authoritative source, and lowers the TTLs of one that is.
+-/
+def received (authoritative : Bool) (rrset : List RR) : List RR :=
+  if ∀ a ∈ rrset, ∀ b ∈ rrset, a.TTL = b.TTL then rrset
+  else if authoritative then withLowestTTL rrset
+  else []
+
+private theorem lowest_spec (rrs : List RR) (start : TTL) :
+    let lowest := rrs.foldl (fun lowest other => min lowest other.TTL) start
+    lowest ≤ start ∧ (∀ rr ∈ rrs, lowest ≤ rr.TTL) ∧ (lowest = start ∨ ∃ rr ∈ rrs, lowest = rr.TTL) := by
+  induction rrs generalizing start with
+  | nil => simp
+  | cons rr rrs ih =>
+    obtain ⟨le, all, attained⟩ := ih (min start rr.TTL)
+    refine ⟨BitVec.le_trans le (Std.min_le_left), ?_, ?_⟩
+    · simp only [List.mem_cons, forall_eq_or_imp]
+      exact ⟨BitVec.le_trans le Std.min_le_right, all⟩
+    · rcases attained with h | ⟨other, mem, h⟩
+      · rcases Std.min_eq_or (a := start) (b := rr.TTL) with e | e
+        · exact .inl (h.trans e)
+        · exact .inr ⟨rr, by simp, h.trans e⟩
+      · exact .inr ⟨other, by simp [mem], h⟩
+
+/-- 5.2: the TTL that a set is given is that of one of its records, and none of its records has a lower one. -/
+theorem withLowestTTL_lowest (rrset : List RR) :
+    ∀ rr ∈ withLowestTTL rrset, (∃ other ∈ rrset, rr.TTL = other.TTL) ∧ ∀ other ∈ rrset, rr.TTL ≤ other.TTL := by
+  simp only [withLowestTTL, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
+  intro rr mem
+  obtain ⟨_, all, attained⟩ := lowest_spec rrset rr.TTL
+  exact ⟨attained.elim (fun h => ⟨rr, mem, h⟩) id, all⟩
+
+/-- 5.2: the TTLs of what a client keeps are the same. -/
+theorem received_sameTTL (authoritative : Bool) (rrset : List RR) :
+    ∀ a ∈ received authoritative rrset, ∀ b ∈ received authoritative rrset, a.TTL = b.TTL := by
+  unfold received
+  split
+  · assumption
+  · split
+    · intro a ha b hb
+      obtain ⟨⟨a', ma, ea⟩, la⟩ := withLowestTTL_lowest rrset a ha
+      obtain ⟨⟨b', mb, eb⟩, lb⟩ := withLowestTTL_lowest rrset b hb
+      exact BitVec.le_antisymm (eb ▸ la b' mb) (ea ▸ lb a' ma)
+    · simp
+
+/-- 5.4.1: where data comes from. A reply is authoritative if its AA bit is set. -/
+inductive Source where
+  /-- A primary zone file, other than glue data. -/
+  | primaryZone
+  /-- A zone transfer, other than glue. -/
+  | zoneTransfer
+  /-- The authoritative data in the answer section of an authoritative reply. -/
+  | authoritativeAnswer
+  /-- The authority section of an authoritative answer. -/
+  | authorityOfAuthoritative
+  /-- Glue from a primary zone or from a zone transfer: any record that is not properly part of the zone. -/
+  | glue
+  /-- The answer section of a non-authoritative answer, or data without authority in that of an authoritative one. -/
+  | nonAuthoritativeAnswer
+  /-- Additional information from an authoritative answer. -/
+  | additionalOfAuthoritative
+  /-- The authority section of a non-authoritative answer. -/
+  | authorityOfNonAuthoritative
+  /-- Additional information from a non-authoritative answer. -/
+  | additionalOfNonAuthoritative
+deriving DecidableEq, Repr
+
+/-- 5.4.1: the place of a source in the order of trustworthiness. A larger number is more trustworthy. -/
+def Source.trust : Source → Nat
+  | .primaryZone => 7
+  | .zoneTransfer => 6
+  | .authoritativeAnswer => 5
+  | .authorityOfAuthoritative => 4
+  | .glue => 3
+  | .nonAuthoritativeAnswer => 2
+  | .additionalOfAuthoritative | .authorityOfNonAuthoritative | .additionalOfNonAuthoritative => 1
+
+/--
+5.4.1: data that is received from the source and cached may be returned as an answer to a query. Data from the least
+trustworthy group may be returned only as additional information.
+-/
+def Source.MayAnswer (source : Source) : Prop := 1 < source.trust
+
+/--
+5.4, 5.4.1: `kept` is what a server keeps when it has the RRSet `cached` and receives `new` for the same label, class
+and type. It keeps one of the two sets whole and never merges them, and it keeps no set that is less trustworthy than
+the other.
+-/
+def IsKept (cached new kept : Source × List RR) : Prop :=
+  (kept = cached ∧ new.1.trust ≤ cached.1.trust) ∨ (kept = new ∧ cached.1.trust ≤ new.1.trust)
 
 /-- 8: the 32 bit field that transmits a TTL. Its most significant bit is zero, and the TTL is the other 31. -/
 def fieldOfTTL (ttl : TTL) : BitVec 32 := 0#1 ++ ttl
