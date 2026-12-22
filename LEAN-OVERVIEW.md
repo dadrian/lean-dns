@@ -8,7 +8,8 @@ transcribed, with what the RFCs require of the records in a zone, and so are the
 resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
 message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
 yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 191 that rests on `sorry`.
+declaration of 259 that rests on `sorry`. Its proof is under way: [PROOF-PLAN.md](PROOF-PLAN.md) has the plan, and
+says which parts are proved.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -55,6 +56,7 @@ DNS/
   Basic.lean          types that several documents define together
   Host.lean           ours: the top-level statement
   Example.lean        ours: a database and a network that meet its hypotheses
+  Lookup/             ours: the lemmas of the proof of the top-level statement, by the parts of PROOF-PLAN.md
   RFC/
     Rfc1034.lean      one module for each RFC, to follow the order of its text
     Rfc1034/

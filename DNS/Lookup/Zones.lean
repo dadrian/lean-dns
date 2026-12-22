@@ -166,4 +166,79 @@ theorem Database.HasAddress.congr {db : Database} {a b : Name} {address : Addres
       fun ⟨target, isAlias⟩ => none ⟨target, isAlias.congr (Setoid.symm h)⟩
   | alias isAlias has => exact .alias (isAlias.congr h) has
 
+/-! ## The addresses of a name, from its authoritative zone -/
+
+theorem Zone.IsClosestEncloser.unique {zone : Zone} {name a b : Name} (ha : Zone.IsClosestEncloser zone name a)
+    (hb : Zone.IsClosestEncloser zone name b) : a ≈ b :=
+  IsSubdomain.antisymm (ha.2.2 b hb.1 hb.2.1) (hb.2.2 a ha.1 ha.2.1)
+
+/-- The records that a zone gives for a name are all at one name: the name itself, or its source of synthesis. -/
+theorem Zone.Gives.same_owner {zone : Zone} {name : Name} {a b : RR} (sub : IsSubdomain name zone.origin)
+    (ha : Zone.Gives zone name a) (hb : Zone.Gives zone name b) : a.NAME ≈ b.NAME := by
+  obtain ⟨mem_a, at_a | ⟨missing_a, encloser_a, closest_a, source_a⟩⟩ := ha <;>
+    obtain ⟨mem_b, at_b | ⟨missing_b, encloser_b, closest_b, source_b⟩⟩ := hb
+  · exact Setoid.trans at_a (Setoid.symm at_b)
+  · exact absurd ⟨sub, a, mem_a, IsSubdomain.of_equiv at_a⟩ missing_b
+  · exact absurd ⟨sub, b, mem_b, IsSubdomain.of_equiv at_b⟩ missing_a
+  · rw [equiv_iff, source_a, source_b, equiv_iff.1 (Zone.IsClosestEncloser.unique closest_a closest_b)]
+
+/-- A CNAME record that a zone gives for a name is the only record that it gives for the name. -/
+theorem Zone.Gives.cname_alone {zone : Zone} {name : Name} {a b : RR} (alone : CNAMEIsAlone zone.RRs)
+    (sub : IsSubdomain name zone.origin) (ha : Zone.Gives zone name a) (type : a.TYPE = .CNAME)
+    (hb : Zone.Gives zone name b) : b = a := by
+  have mem : b ∈ zone.RRs.filter (·.NAME ≈ a.NAME) := by
+    simp only [List.mem_filter, decide_eq_true_eq]
+    exact ⟨hb.1, hb.same_owner sub ha⟩
+  rw [alone a ha.1 type] at mem
+  simpa using mem
+
+theorem type_of_rdata_cname {rr : RR} {target : Name} (h : rr.RDATA = .CNAME target) : rr.TYPE = .CNAME := by
+  simp [RR.TYPE, h, RDATA.TYPE]
+
+/-- A name is an alias for at most one name. -/
+theorem Database.WellFormed.alias_unique {db : Database} (wf : db.WellFormed) {name a b : Name}
+    (ha : db.IsAlias name a) (hb : db.IsAlias name b) : a = b := by
+  obtain ⟨zone, rr, authority, gives, data⟩ := ha
+  obtain ⟨zone', rr', authority', gives', data'⟩ := hb
+  obtain rfl := wf.authority_unique authority authority'
+  obtain rfl := gives.cname_alone (wf.cname _ authority.1.mem) authority.2.1 (type_of_rdata_cname data) gives'
+  rw [data] at data'
+  cases data'
+  rfl
+
+/-- An alias has the addresses of its canonical name. -/
+theorem Database.WellFormed.hasAddress_of_alias {db : Database} (wf : db.WellFormed) {name target : Name}
+    (isAlias : db.IsAlias name target) (address : Address) :
+    db.HasAddress name address ↔ db.HasAddress target address := by
+  constructor
+  · intro has
+    cases has with
+    | address _ _ _ none => exact absurd ⟨target, isAlias⟩ none
+    | alias isAlias' has =>
+      obtain rfl := wf.alias_unique isAlias isAlias'
+      exact has
+  · exact .alias isAlias
+
+/--
+A name for which the authoritative zone gives no CNAME record has the addresses in the records that this zone gives
+for it.
+-/
+theorem Database.WellFormed.hasAddress_iff_gives {db : Database} (wf : db.WellFormed) {name : Name} {zone : Zone}
+    (authority : db.IsAuthority name zone) (none : ∀ rr, Zone.Gives zone name rr → rr.TYPE ≠ .CNAME)
+    (address : Address) :
+    db.HasAddress name address ↔ ∃ rr, Zone.Gives zone name rr ∧ rr.address? = some address := by
+  have no_alias : ¬ ∃ target, db.IsAlias name target := by
+    rintro ⟨target, zone', rr, authority', gives, data⟩
+    obtain rfl := wf.authority_unique authority authority'
+    exact none rr gives (type_of_rdata_cname data)
+  constructor
+  · intro has
+    cases has with
+    | address authority' gives eq _ =>
+      obtain rfl := wf.authority_unique authority authority'
+      exact ⟨_, gives, eq⟩
+    | alias isAlias _ => exact absurd ⟨_, isAlias⟩ no_alias
+  · rintro ⟨rr, gives, eq⟩
+    exact .address authority gives eq no_alias
+
 end DNS

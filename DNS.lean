@@ -13,3 +13,4 @@ import DNS.Host
 import DNS.Example
 import DNS.Lookup.Names
 import DNS.Lookup.Zones
+import DNS.Lookup.NameServer
