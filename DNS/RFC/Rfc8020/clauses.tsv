@@ -1,16 +1,18 @@
 clause	kind	leanNames	departure
-1	pending		
-1.1	pending		
-2	pending		
-3	pending		
-3.1	pending		
-3.2	pending		
-4	pending		
-5	pending		
-6	pending		
-7	pending		
-8	pending		
-8.1	pending		
-8.2	pending		
-A	pending		
-B	pending		
+1	guidance		
+1.1	elsewhere		RFC 2308, 1, for the "denied name": IsQNAME gives it, and Answers takes it as the name of a name error.
+2	defined	Answers	The behaviour that the text says a resolver "should" have. That it may still use data that it has cached below the name is left out.
+2	proved	not_exists_below	For the names in the tree of one zone, since the existence of a name is stated of a zone (RFC 4592, 2.2.3).
+3	guidance		
+3.1	elsewhere		RFC 4592, 2.2.3: an empty non-terminal exists, by Zone.Exists. That the response for it is NODATA belongs to the name server (RFC 1034, 4.3.2).
+3.2	defined	Answers	
+3.2	proved	answers_of_answers	
+4	guidance		
+5	guidance		
+6	guidance		
+7	guidance		
+8	guidance		
+8.1	guidance		
+8.2	guidance		
+A	guidance		
+B	guidance		

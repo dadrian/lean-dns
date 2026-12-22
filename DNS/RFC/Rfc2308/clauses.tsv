@@ -1,20 +1,23 @@
 clause	kind	leanNames	departure
-1	pending		
-2	pending		
-2.1	pending		
-2.1.1	pending		
-2.2	pending		
-2.2.1	pending		
-3	pending		
-4	pending		
-5	pending		
-6	pending		
-7	pending		
-7.1	pending		
-7.2	pending		
-8	pending		
-9	pending		
+1	defined	IsQNAME	The other terms are defined where they are used. The text derives QNAME from the CNAME records of the answer, and so does this. RFC 8020, 1.1, keeps the word for the name in the question.
+2	guidance		
+2.1	pending		To be transcribed with messages.
+2.1.1	guidance		
+2.2	pending		To be transcribed with messages.
+2.2.1	guidance		
+3	defined	negativeTTL negativeSOA	The field is cut to 31 bits only when it is less than a TTL, so nothing is lost. SIG and NXT records are left out, since DNSSEC is outside the scope.
+3	proved	negativeTTL_toNat	
+3	pending		That the server includes the record, to be transcribed with the name server (RFC 1034, 4.3.2).
+4	elsewhere		3 and 5, for the TTL of negative answers, which is the meaning that the text keeps. The directive $TTL belongs to master files, which are outside the scope.
+5	defined	Negative Negative.Answers negativeTTL	What a cached answer is good for, without its age, since time is not modelled. NXT and SIG records are left out, since DNSSEC is outside the scope.
+5	pending		That an answer without an SOA record is not cached, to be transcribed with messages.
+6	pending		To be transcribed with a name server that has a cache. RFC 1034, 4.3.2, is declared without one.
+7	guidance		
+7.1	omitted		Optional. The failure itself is in RFC 1035, 4.1.1. That it is cached for at most five minutes is left out, since time is not modelled.
+7.2	omitted		Optional. That a server gives no response is in DNS/Host.lean (Fault). That this is cached is left out, since time is not modelled.
+8	elsewhere		A summary of 3, 5 and 6.
+9	guidance		
 9.1	guidance		The text has no heading 9.1. Clause 9 refers to it for the history of CHIVES, which follows there.
-9.2	pending		
-10	pending		
-11	pending		
+9.2	guidance		
+10	guidance		
+11	guidance		
