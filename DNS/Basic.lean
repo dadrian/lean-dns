@@ -192,7 +192,7 @@ deriving DecidableEq, Repr
 /--
 A message, which is a query or a response. RFC 1034, 3.7; RFC 1035, 4.1: the header, the question, and three
 sections of resource records. A message has one question here, where the format allows any number and says that
-the number is usually one. The octets of a message are not transcribed.
+the number is usually one. Its octets are in `DNS/RFC/Rfc1035/Message.lean`.
 -/
 structure Message where
   Header : DNS.Header
