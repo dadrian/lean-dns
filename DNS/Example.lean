@@ -262,12 +262,16 @@ example :
   decide +kernel
 
 open Resolver in
-/-- The name server for `a` says with authority that `www.a` has no AAAA record, and that `y.www.a` does not exist. -/
+/--
+The name server for `a` says with authority that `www.a` has no AAAA record, and that `y.www.a` does not exist.
+Each response has the SOA record of the zone in its authority section (RFC 2308, 3).
+-/
 example :
     let nodata := NameServer.algorithm [aZone] (query wwwA .AAAA 0)
     let missing := NameServer.algorithm [aZone] (query ⟨[label 0x79, label 0x77, label 0x61], by decide⟩ .A 0)
     nodata.Header.AA = true ∧ nodata.Header.RCODE = .NoError ∧ nodata.Answer = [] ∧
-      missing.Header.AA = true ∧ missing.Header.RCODE = .NameError := by
+      nodata.Authority = [soa a] ∧
+      missing.Header.AA = true ∧ missing.Header.RCODE = .NameError ∧ missing.Authority = [soa a] := by
   decide +kernel
 
 /--
