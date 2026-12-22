@@ -5,7 +5,7 @@ needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolv
 
 **State: the data, without the algorithms.** Names, resource records and zones are transcribed, with what the RFCs
 require of the records in a zone. Messages, the resolver and the name server are placeholders. The top-level
-statement is written over them and is not proved: 11 of the 46 declarations rest on `sorry`.
+statement is written over them, with its hypotheses, and is not proved: 13 of the 63 declarations rest on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -20,14 +20,21 @@ theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed)
 ```
 
 If the zones are well formed and the name servers serve them, a lookup of a host's addresses ends, whatever the
-resolver chooses on the way, and it finds exactly the addresses that the zones give for the host.
+resolver chooses on the way, and it finds exactly the addresses that the zones give for the host. Some name
+servers may be broken: down, silent, failing, or without the zone they are listed for. None gives wrong data.
 
 - `lookup` is the resolver's algorithm (RFC 1034, 5.3.3) run for the A records and for the AAAA records, against
   name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). It is defined, on two placeholders.
-- `Database.HasAddress` is to say what the zones give for a host from the data alone, with no server, message or
-  algorithm. It is a placeholder.
-- `Database.WellFormed` and `Network.Serves` are the hypotheses, and placeholders too. Their comments list what
-  they are expected to hold.
+- `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
+  algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
+  names that it covers (RFC 4592).
+- `Database.WellFormed` is the hypothesis on the zones. Glue may be any subset of a name server's addresses. Zones
+  that need each other's name servers in a circle are ruled out for now, which may change.
+- `Network.Serves` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
+  each zone the resolver can reach at least one that works.
+
+The hypotheses were reasoned by hand from the texts and are not tested. The head of [DNS/Host.lean](DNS/Host.lean)
+lists what they require of the two algorithms, and which choices are provisional.
 
 ## Layout
 
@@ -40,7 +47,7 @@ DNS/
     Rfc1034/
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words
-    Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc8020.lean, each with its folder
+    Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
   Audit.lean          lists the declarations, and which of them rest on sorry
