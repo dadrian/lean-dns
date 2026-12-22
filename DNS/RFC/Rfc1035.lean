@@ -40,7 +40,16 @@ inductive Failure where
 deriving DecidableEq, Repr
 
 /-- 4.1.1: the response to `query` that carries the response code and no records. -/
-def Failure.response (failure : Failure) (query : Message) : Message := sorry
+def Failure.response (failure : Failure) (query : Message) : Message where
+  Header := { query.Header with
+    QR := true, AA := false, TC := false, RA := false
+    RCODE := match failure with
+      | .ServerFailure => .ServerFailure
+      | .Refused => .Refused }
+  Question := query.Question
+  Answer := []
+  Authority := []
+  Additional := []
 
 /-- 4.1.3: the data of a record as octets, by the formats of 3.3 and 3.4 and of RFC 3596, 2.2, without compression. -/
 def rdataOctets {c : CLASS} : RDATA c → List UInt8

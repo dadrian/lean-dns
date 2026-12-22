@@ -1,0 +1,448 @@
+import DNS.RFC.Rfc4592
+
+/-!
+# RFC 1034: the algorithms of the name server (4.3.2) and of the resolver (5.3.3)
+
+This file is part of the module of RFC 1034, and its clauses are in the same table. It is apart from
+`DNS/RFC/Rfc1034.lean` because step 3 of the name server's algorithm is transcribed as RFC 4592 clarifies it, with
+the definitions of that document.
+
+The name server gives no recursive service and has no cache. The resolver starts from an empty cache, and no time
+passes during a request. Where the text leaves something open, or the top-level statement in `DNS/Host.lean` needs
+more than the text says, the clause table records the departure.
+-/
+namespace DNS.RFC.Rfc1034
+open Rfc4592
+
+/-- 4.3.2: the name of the server in an NS record, for the addresses that step 3b adds, and `none` for another type. -/
+def NSDNAME? : RR → Option Name
+  | ⟨_, _, _, .NS host⟩ => some host
+  | _ => none
+
+/-- 4.3.2: the canonical name in a CNAME record, to which step 3a changes QNAME, and `none` for another type. -/
+def CNAME? : RR → Option Name
+  | ⟨_, _, _, .CNAME target⟩ => some target
+  | _ => none
+
+/-! ## The name server -/
+
+namespace NameServer
+
+/-- 4.3.2: what the steps 2 to 4 put in the response. -/
+structure Found where
+  /-- The matching ended in the node or in its absence, within the authoritative data of a zone (steps 3a, 3c). -/
+  authoritative : Bool := false
+  /-- An authoritative name error is set (step 3c). -/
+  nameError : Bool := false
+  Answer : List RR := []
+  Authority : List RR := []
+  Additional : List RR := []
+
+/--
+4.3.2: the zone which is the nearest ancestor to QNAME, among the zones of the class that the name server holds
+(step 2).
+-/
+def nearestZone (zones : List Zone) (QCLASS : CLASS) (QNAME : Name) : Option Zone :=
+  (ancestors QNAME).findSome? fun name => zones.find? fun zone => zone.CLASS = QCLASS ∧ zone.origin ≈ name
+
+/--
+4.3.2: the addresses that are available for a name server, for the additional section (steps 3b and 6): those in
+the authoritative data of a zone that the name server holds or, if there are none, the glue.
+-/
+def addresses (zones : List Zone) (QCLASS : CLASS) (host : Name) : List RR :=
+  let held (zone : Zone) := zone.RRs.filter fun rr => zone.CLASS = QCLASS ∧ rr.NAME ≈ host ∧ rr.address?.isSome
+  let authoritative := zones.flatMap fun zone => if Zone.IsAuthoritativeFor zone host then held zone else []
+  if authoritative.isEmpty then zones.flatMap held else authoritative
+
+/--
+4.3.2: the source of synthesis for a QNAME that does not exist in the zone, as the labels of its name after case
+folding: the asterisk label below the closest encloser (RFC 4592, 3.3.1). It is `none` if no name at or above
+QNAME exists in the zone, which is the case only when the zone has no records.
+-/
+def sourceOfSynthesis (zone : Zone) (QNAME : Name) : Option (List (List UInt8)) :=
+  ((ancestors QNAME).find? fun name => Zone.Exists zone name).map fun encloser =>
+    Rfc4343.foldLabel asterisk :: Rfc4343.foldName encloser
+
+/--
+4.3.2: steps 2 to 4 of the algorithm, for the QNAME of the query (`original`) or for a name that it has reached
+by a CNAME record. `aliases` is the number of CNAME records that the name server may still follow.
+
+Step 3 is taken as RFC 4592, 3.2 and 3.3, clarify it. The matching ends in exactly one of the three parts and does
+not depend on QTYPE. The node of part a is a name that exists in the zone, so it may own no record. Part c looks
+for records only at the source of synthesis, and it follows a CNAME record there as part a does (RFC 4592, 3.3.3).
+-/
+def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (original : Bool) (QNAME : Name) :
+    Found :=
+  -- 2.
+  match nearestZone zones QCLASS QNAME with
+  | some zone =>
+    -- 3b. The first cut on the way down from the top of the zone to QNAME, if there is one.
+    match (ancestors QNAME).reverse.find? fun name => Zone.IsCut zone name with
+    | some cut =>
+      let NS := zone.RRs.filter fun rr => rr.TYPE = .NS ∧ rr.NAME ≈ cut
+      -- 4. There is no cache, so step 4 adds nothing to the referral.
+      { Authority := NS, Additional := (NS.filterMap NSDNAME?).flatMap (addresses zones QCLASS) }
+    | none =>
+      let data : Option (List RR) :=
+        -- 3a. The whole of QNAME is matched: the data is the records at the node.
+        if Zone.Exists zone QNAME then
+          some (zone.RRs.filter fun rr => rr.NAME ≈ QNAME)
+        -- 3c. A match is impossible: the data is the records at the source of synthesis, with QNAME as owner.
+        else
+          (sourceOfSynthesis zone QNAME).bind fun source =>
+            if zone.RRs.any fun rr => source <:+ Rfc4343.foldName rr.NAME then
+              some ((zone.RRs.filter fun rr => Rfc4343.foldName rr.NAME = source).map ({ · with NAME := QNAME }))
+            else none
+      match data with
+      -- 3c. The "*" label does not exist: a name error, if the name is the original QNAME.
+      | none => { authoritative := true, nameError := original }
+      | some data =>
+        -- 3a., 3c. If the data is a CNAME, and QTYPE doesn't match CNAME, copy it and go back to step 1.
+        match if QTYPE = .CNAME then none else data.find? (·.TYPE = .CNAME), aliases with
+        | some alias, aliases + 1 =>
+          match CNAME? alias with
+          | some target =>
+            let rest := search zones QTYPE QCLASS aliases false target
+            { rest with authoritative := true, nameError := false, Answer := alias :: rest.Answer }
+          | none => { authoritative := true, Answer := [alias] }
+        | some alias, 0 => { authoritative := true, Answer := [alias] }
+        -- 3a., 3c. Otherwise, copy all RRs which match QTYPE.
+        | none, _ => { authoritative := true, Answer := data.filter (·.TYPE = QTYPE) }
+  -- 4. No zone is an ancestor of QNAME. There is no cache, so nothing is found.
+  | none => {}
+
+/--
+4.3.2: the algorithm by which a name server that holds `zones` answers `query`. The name server gives no recursive
+service and has no cache.
+-/
+def algorithm (zones : List Zone) (query : Message) : Message :=
+  let question := query.Question
+  -- 1., 5. Recursive service is not available, so the algorithm goes to step 2 and never to step 5.
+  let header := { query.Header with QR := true, AA := false, TC := false, RA := false, RCODE := .NoError }
+  if query.Header.OPCODE ≠ .QUERY then
+    { Header := { header with RCODE := .NotImplemented }, Question := question,
+      Answer := [], Authority := [], Additional := [] }
+  else
+    -- The name server follows at most as many CNAME records as it holds. More would be a loop.
+    let aliases := (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)
+    let found := search zones question.QTYPE question.QCLASS aliases true question.QNAME
+    -- 6. The addresses of the name servers that the answer section names.
+    let more := ((found.Answer.filterMap NSDNAME?).flatMap (addresses zones question.QCLASS))
+    { Header := { header with AA := found.authoritative, RCODE := if found.nameError then .NameError else .NoError }
+      Question := question
+      Answer := found.Answer
+      Authority := found.Authority
+      Additional := found.Additional ++ more }
+
+end NameServer
+
+/-! ## The resolver -/
+
+namespace Resolver
+
+/--
+5.3.3: what the algorithm leaves to the resolver: which address of the servers it knows to ask next, or which
+server without a known address to look for. The resolver numbers its choices from zero, and at choice `n` among
+`k` things it takes the one of index `choice n % k`.
+-/
+abbrev Choice : Type := Nat → Nat
+
+/--
+5.3.2: CACHE, which stores the results from previous responses. The two parts differ in how far they are trusted
+(RFC 2181, 5.4.1): only the first may answer a request.
+-/
+structure CACHE where
+  /-- The records of the answer sections of authoritative responses. -/
+  answers : List RR := []
+  /-- The NS records of delegations, and the address records that came with them. -/
+  delegations : List RR := []
+
+/-- 5.3.2: the cache with more records. A record that is there already is not added again. -/
+def CACHE.add (cached more : List RR) : List RR :=
+  more.foldl (fun cached rr => if rr ∈ cached then cached else cached ++ [rr]) cached
+
+/-- 5.3.2: what the resolver has in SLIST for one name server. -/
+inductive SLIST.Entry where
+  /-- A known address of a name server, which has not been tried. -/
+  | address (address : Address)
+  /-- The name of a name server for which no address is known. -/
+  | server (NSDNAME : Name)
+deriving DecidableEq, Repr
+
+/--
+5.3.2: SLIST, which describes the name servers and the zone which the resolver is currently trying to query.
+-/
+structure SLIST where
+  /--
+  The match count: the number of labels of the zone, all of which SNAME has in common with it, or -1 if the name
+  servers are those of SBELT.
+  -/
+  count : Int
+  entries : List SLIST.Entry
+
+/-- 5.3.2: the state of a request in progress, beside SNAME, STYPE and SLIST. -/
+structure State where
+  CACHE : Resolver.CACHE := {}
+  /-- The number of choices made so far. -/
+  choices : Nat := 0
+
+/-- 5.3.3: what a request returns to the client. -/
+inductive Result where
+  /-- The records that answer the request. There are none if the name exists and has no data of the type. -/
+  | data (rrs : List RR)
+  /-- The name does not exist. -/
+  | nameError
+  /-- A temporary failure (5.2.3): no name server that the resolver could ask gave a response that it could use. -/
+  | failure
+deriving DecidableEq, Repr
+
+/--
+5.3.3: the best servers to ask for SNAME, from the cache: the name servers of the nearest domain at or above
+SNAME for which NS records are known, with the addresses that are known for them, or else those of SBELT.
+-/
+def bestServers (SBELT : List Address) (cache : CACHE) (SNAME : Name) : SLIST :=
+  let known := (cache.answers ++ cache.delegations).filter (·.CLASS = .IN)
+  -- 2. Look for NS RRs at SNAME, then at its parent, and so on toward the root.
+  let found := (ancestors SNAME).findSome? fun zone =>
+    let NS := known.filter fun rr => rr.TYPE = .NS ∧ rr.NAME ≈ zone
+    if NS.isEmpty then none else some (zone, NS)
+  match found with
+  | some (zone, NS) =>
+    { count := zone.labels.length
+      entries := (NS.filterMap NSDNAME?).flatMap fun (host : Name) =>
+        let addresses := (known.filter fun (rr : RR) => rr.NAME ≈ host).filterMap RR.address?
+        if addresses.isEmpty then [.server host] else addresses.map .address }
+  | none => { count := -1, entries := SBELT.map .address }
+
+/-- 5.3.3: what step 4 makes of a response. -/
+inductive Analysis where
+  /-- 4a: the response answers the question or contains a name error. `answers` are the records to cache. -/
+  | answer (result : Result) (answers : List RR)
+  /-- 4b: the response contains a better delegation, of which these are the records to cache. -/
+  | delegation (rrs : List RR)
+  /-- 4c: the response shows a CNAME that is not the answer itself. `answers` are the records to cache. -/
+  | alias (target : Name) (answers : List RR)
+  /-- 4d: the response shows a server failure or other bizarre contents. -/
+  | bizarre
+
+/--
+5.3.3: the analysis of the response to `query`, which asked for the records of type STYPE at SNAME, from a name
+server of an SLIST with the match count `count`.
+-/
+def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Message) : Analysis :=
+  let header := response.Header
+  -- 4d. The response does not match the query that was sent.
+  if header.ID ≠ query.Header.ID ∨ header.QR = false ∨ response.Question ≠ query.Question then .bizarre
+  else if header.AA then
+    match header.RCODE with
+    -- 4a. A name error from an authoritative server.
+    | .NameError => .answer .nameError []
+    | .NoError =>
+      let Answer := response.Answer.filter (·.CLASS = .IN)
+      let data := Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = STYPE
+      -- 4a. The required data from an authoritative server.
+      if ¬ data.isEmpty then .answer (.data data) Answer
+      else match (Answer.filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME? with
+        -- 4c.
+        | some target => .alias target Answer
+        -- 4a. The name exists and has no data of the type, on the word of an authoritative server.
+        | none => if response.Answer.isEmpty then .answer (.data []) [] else .bizarre
+    -- 4d.
+    | _ => .bizarre
+  else if header.RCODE = .NoError ∧ response.Answer.isEmpty then
+    match response.Authority.find? fun rr => rr.TYPE = .NS ∧ rr.CLASS = .IN with
+    | some ns =>
+      let NS := response.Authority.filter fun rr => rr.TYPE = .NS ∧ rr.CLASS = .IN ∧ rr.NAME ≈ ns.NAME
+      let hosts := NS.filterMap NSDNAME?
+      -- 4b. The delegation is "closer" to the answer than the servers in SLIST are.
+      if IsSubdomain SNAME ns.NAME ∧ count < ns.NAME.labels.length then
+        .delegation (NS ++ response.Additional.filter fun rr =>
+          rr.CLASS = .IN ∧ rr.address?.isSome ∧ hosts.any fun host => rr.NAME ≈ host)
+      -- 4d. If not, the reply is bogus and is ignored.
+      else .bizarre
+    | none => .bizarre
+  -- 4d. A server failure, or an empty response from a server that is not authoritative.
+  else .bizarre
+
+/-- 5.3.3: the query that step 3 sends for the records of type STYPE at SNAME, as the choice of number `n`. -/
+def query (SNAME : Name) (STYPE : TYPE) (n : Nat) : Message where
+  Header := { ID := BitVec.ofNat 16 n, QR := false, OPCODE := .QUERY, AA := false, TC := false, RD := false,
+              RA := false, RCODE := .NoError }
+  Question := { QNAME := SNAME, QTYPE := STYPE, QCLASS := .IN }
+  Answer := []
+  Authority := []
+  Additional := []
+
+mutual
+
+/--
+5.3.3: the algorithm from step 1, for the records of type STYPE at SNAME. `fuel` bounds the steps taken, and the
+value is `none` if they are not enough. Otherwise it is what the request returns, with the state that it leaves.
+-/
+def request (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+    (fuel : Nat) → (SNAME : Name) → (STYPE : TYPE) → State → Option (Result × State)
+  | 0, _, _, _ => none
+  | fuel + 1, SNAME, STYPE, state =>
+    let here := state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME
+    -- 1. See if the answer is in local information.
+    let data := here.filter (·.TYPE = STYPE)
+    if ¬ data.isEmpty then some (.data data, state)
+    else match here.findSome? CNAME? with
+      -- 1. A CNAME that an earlier response showed (4c): change SNAME to the canonical name.
+      | some target => request SBELT send choice fuel target STYPE state
+      -- 2. Find the best servers to ask.
+      | none => ask SBELT send choice fuel SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+
+/--
+5.3.3: the algorithm from step 3, with the servers of SLIST. `fuel` bounds the steps taken, as in `request`.
+-/
+def ask (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+    (fuel : Nat) → (SNAME : Name) → (STYPE : TYPE) → SLIST → State → Option (Result × State)
+  | 0, _, _, _, _ => none
+  | fuel + 1, SNAME, STYPE, SLIST, state =>
+    let index := choice state.choices % SLIST.entries.length
+    let rest := { SLIST with entries := SLIST.entries.eraseIdx index }
+    let next := { state with choices := state.choices + 1 }
+    match SLIST.entries[index]? with
+    -- 3. No server is left to ask: the request fails.
+    | none => some (.failure, state)
+    -- 2. The addresses of a name server are not available: look for them, and go on with the other servers.
+    | some (.server host) =>
+      match request SBELT send choice fuel host .A next with
+      | none => none
+      | some (A, state) =>
+        match request SBELT send choice fuel host .AAAA state with
+        | none => none
+        | some (AAAA, state) =>
+          let records : Result → List RR
+            | .data rrs => rrs
+            | _ => []
+          let addresses := (records A ++ records AAAA).filterMap RR.address?
+          ask SBELT send choice fuel SNAME STYPE
+            { rest with entries := rest.entries ++ addresses.map .address } state
+    -- 3. Send a query to an address that has not been tried.
+    | some (.address address) =>
+      let query := query SNAME STYPE state.choices
+      match send address query with
+      -- 3. No response: go on with the other addresses.
+      | none => ask SBELT send choice fuel SNAME STYPE rest next
+      -- 4. Analyze the response.
+      | some response =>
+        match analyze SNAME STYPE SLIST.count query response with
+        -- 4a. Cache the data and return it to the client.
+        | .answer result answers =>
+          some (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers })
+        -- 4b. Cache the delegation information, and go to step 2.
+        | .delegation rrs =>
+          let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs }
+          ask SBELT send choice fuel SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+        -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1.
+        | .alias target answers =>
+          request SBELT send choice fuel target STYPE
+            { next with CACHE.answers := CACHE.add next.CACHE.answers answers }
+        -- 4d. Delete the address from SLIST and go back to step 3.
+        | .bizarre => ask SBELT send choice fuel SNAME STYPE rest next
+
+end
+
+/--
+5.3.3: a step more of fuel does not change what a request returns, once the fuel is enough for it to end. This
+is ours, to show that the bound on the steps is not part of the algorithm.
+-/
+theorem fuel_succ (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) (fuel : Nat) :
+    (∀ SNAME STYPE state r, request SBELT send choice fuel SNAME STYPE state = some r →
+      request SBELT send choice (fuel + 1) SNAME STYPE state = some r) ∧
+    (∀ SNAME STYPE SLIST state r, ask SBELT send choice fuel SNAME STYPE SLIST state = some r →
+      ask SBELT send choice (fuel + 1) SNAME STYPE SLIST state = some r) := by
+  induction fuel with
+  | zero => constructor <;> intros <;> simp_all [request, ask]
+  | succ fuel ih =>
+    obtain ⟨ihr, iha⟩ := ih
+    constructor
+    · intro SNAME STYPE state r h
+      rw [request] at h ⊢
+      simp only at h ⊢
+      split at h
+      · rename_i c
+        simp only [c]; exact h
+      · rename_i c
+        simp only [c, ↓reduceIte]
+        split at h
+        · exact ihr _ _ _ _ h
+        · exact iha _ _ _ _ _ h
+    · intro SNAME STYPE SLIST state r h
+      rw [ask] at h ⊢
+      simp only at h ⊢
+      split at h
+      · simp [*] at h ⊢
+      · split at h
+        · simp at h
+        · rename_i hA
+          rw [ihr _ _ _ _ hA]
+          simp only
+          split at h
+          · simp at h
+          · rename_i hB
+            rw [ihr _ _ _ _ hB]
+            exact iha _ _ _ _ _ h
+      · split at h
+        · exact iha _ _ _ _ _ h
+        · split at h
+          · exact h
+          · exact iha _ _ _ _ _ h
+          · exact ihr _ _ _ _ h
+          · exact iha _ _ _ _ _ h
+
+/-- 5.3.3: more fuel does not change what a request returns, once the fuel is enough for it to end. -/
+theorem request_mono {SBELT : List Address} {send : Address → Message → Option Message} {choice : Choice}
+    {fuel more : Nat} {SNAME : Name} {STYPE : TYPE} {state : State} {r : Result × State} (le : fuel ≤ more)
+    (returns : request SBELT send choice fuel SNAME STYPE state = some r) :
+    request SBELT send choice more SNAME STYPE state = some r := by
+  induction le with
+  | refl => exact returns
+  | step _ ih => exact (fuel_succ SBELT send choice _).1 _ _ _ _ ih
+
+/--
+5.3.3: what a request for the records of type `STYPE` at `SNAME` returns, in the Internet class and from an
+empty cache. `SBELT` is the servers that the resolver knows at the start (5.3.2), and `send` gives the response
+of the name server at an address to a query, if one comes.
+
+The algorithm takes as many steps as it needs, without a bound. The value is `none` if it does not end.
+-/
+noncomputable def result (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice)
+    (SNAME : Name) (STYPE : TYPE) : Option Result :=
+  open Classical in
+  if ends : ∃ fuel, (request SBELT send choice fuel SNAME STYPE {}).isSome then
+    (request SBELT send choice (Classical.choose ends) SNAME STYPE {}).map (·.1)
+  else none
+
+/-- 5.3.3: if a request ends with some fuel, then what it returns with that fuel is its result. -/
+theorem result_eq {SBELT : List Address} {send : Address → Message → Option Message} {choice : Choice}
+    {SNAME : Name} {STYPE : TYPE} {r : Result} (fuel : Nat)
+    (returns : (request SBELT send choice fuel SNAME STYPE {}).map (·.1) = some r) :
+    result SBELT send choice SNAME STYPE = some r := by
+  obtain ⟨⟨r, state⟩, eq, rfl⟩ := Option.map_eq_some_iff.1 returns
+  have ends : ∃ fuel, (request SBELT send choice fuel SNAME STYPE {}).isSome := ⟨fuel, by simp [eq]⟩
+  obtain ⟨other, eq'⟩ := Option.isSome_iff_exists.1 (Classical.choose_spec ends)
+  have same : other = (r, state) := by
+    rcases Nat.le_total fuel (Classical.choose ends) with le | le
+    · exact Option.some.inj ((request_mono le eq).symm.trans eq').symm
+    · exact Option.some.inj ((request_mono le eq').symm.trans eq)
+  simp [result, ends, eq', same]
+
+/--
+5.3.3: the resolver's algorithm for the records of type `STYPE` at `SNAME`, as `result`, for a client that wants
+only the records. The value is the records that answer the request, which are none if the name does not exist or
+has no data of the type. It is `none` if the request fails or the algorithm does not end.
+-/
+noncomputable def algorithm (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice)
+    (SNAME : Name) (STYPE : TYPE) : Option (List RR) :=
+  match result SBELT send choice SNAME STYPE with
+  | some (.data rrs) => some rrs
+  | some .nameError => some []
+  | some .failure => none
+  | none => none
+
+end Resolver
+
+end DNS.RFC.Rfc1034

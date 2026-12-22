@@ -41,8 +41,10 @@ def check(doc):
     names = {r[1]: r for r in csv.reader(sys.stdin, delimiter="\t")}
     rows = list(csv.DictReader(open(f"{RFC}/{doc}/clauses.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE))
     outline = listed(doc)
-    more = f"{RFC}/{doc}/Requirements.lean"
-    source = open(f"{RFC}/{doc}.lean").read() + (open(more).read() if os.path.exists(more) else "")
+    # A document's module may have parts in its folder, such as DNS/RFC/Rfc1034/Algorithms.lean.
+    parts = sorted(f for f in os.listdir(f"{RFC}/{doc}") if f.endswith(".lean"))
+    source = "\n".join(open(path).read() for path in [f"{RFC}/{doc}.lean"] + [f"{RFC}/{doc}/{f}" for f in parts])
+    modules = [f"DNS.RFC.{doc}"] + [f"DNS.RFC.{doc}.{f[:-5]}" for f in parts]
     for clause, steps in outline:
         # A clause numbered n follows one numbered n - 1, and a subsection follows its section.
         if m := re.fullmatch(r"(.*?)(\d+)", clause):
@@ -81,14 +83,14 @@ def check(doc):
                 pass  # a placeholder, of either kind
             elif names[n][3]:
                 faults.append(f"{clause}: {n} rests on sorry, so the row is pending")
-            elif kind == "proved" and names[n][0] != "theorem" and names[n][2] in (f"DNS.RFC.{doc}", f"DNS.RFC.{doc}.Requirements"):
+            elif kind == "proved" and names[n][0] != "theorem" and names[n][2] in modules:
                 faults.append(f"{clause}: {n} is a definition")
             elif kind == "defined" and names[n][0] != "definition":
                 faults.append(f"{clause}: {n} is a theorem")
             elif kind == "defined" and names[n][4] and not departure:
                 faults.append(f"{clause}: {n} has a default ({names[n][4]}) and the row does not say why it is safe")
     for kind, n, module, *_ in names.values():
-        if module in (f"DNS.RFC.{doc}", f"DNS.RFC.{doc}.Requirements") and n not in named:
+        if module in modules and n not in named:
             faults.append(f"{n}: in no row")
     count = {k: sum(r["kind"] == k for r in rows) for k in KINDS}
     print("\n".join(faults) or f"{doc}: {len(outline)} clauses, {len(rows)} rows ("

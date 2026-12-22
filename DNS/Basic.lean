@@ -2,7 +2,7 @@
 # Types that the documents share
 
 A type is here when more than one document defines it. A definition that belongs to one document is in the module
-of that document. `Message` is still a placeholder, which names the clauses it will be taken from.
+of that document.
 -/
 namespace DNS
 
@@ -112,6 +112,12 @@ deriving DecidableEq, Repr
 /-- The type of a resource record. RFC 1034, 3.6; RFC 1035, 3.2.1. -/
 def RR.TYPE (rr : RR) : DNS.TYPE := rr.RDATA.TYPE
 
+/-- The address in an A or AAAA record, and `none` for a record of another type. -/
+def RR.address? : RR → Option Address
+  | ⟨_, .IN, _, .A a⟩ => some (.IPv4 a)
+  | ⟨_, .IN, _, .AAAA a⟩ => some (.IPv6 a)
+  | _ => none
+
 /--
 A zone, as a name server holds it. RFC 1034, 4.2; RFC 2181, 6: the name of its top node, which identifies it, its
 class, and the resource records that describe it, glue and the NS records of its cuts among them.
@@ -126,7 +132,77 @@ structure Zone where
   RRs : List RR
 deriving DecidableEq, Repr
 
-/-- A message, which is a query or a response. Placeholder for RFC 1035, 4.1; RFC 2308, 2. -/
-def Message : Type := sorry
+/-- The kind of query in a message. RFC 1035, 4.1.1. The values from 3 to 15 are reserved, and have no name here. -/
+inductive OPCODE where
+  /-- A standard query. -/
+  | QUERY
+  /-- An inverse query. -/
+  | IQUERY
+  /-- A server status request. -/
+  | STATUS
+deriving DecidableEq, Repr
+
+/-- The response code. RFC 1035, 4.1.1. The values from 6 to 15 are reserved, and have no name here. -/
+inductive RCODE where
+  /-- No error condition. -/
+  | NoError
+  /-- The name server was unable to interpret the query. -/
+  | FormatError
+  /-- The name server was unable to process the query due to a problem with the name server. -/
+  | ServerFailure
+  /-- From an authoritative name server: the domain name of the query does not exist. -/
+  | NameError
+  /-- The name server does not support the requested kind of query. -/
+  | NotImplemented
+  /-- The name server refuses to perform the operation for policy reasons. -/
+  | Refused
+deriving DecidableEq, Repr
+
+/--
+The header of a message. RFC 1034, 3.7; RFC 1035, 4.1.1. The fields have their names in the text. `Z`, which must
+be zero, is left out, and so are the four counts, which are the lengths of the sections.
+-/
+structure Header where
+  /-- The identifier that the requester assigns, which is copied into the reply. -/
+  ID : BitVec 16
+  /-- The message is a response, and not a query. -/
+  QR : Bool
+  OPCODE : DNS.OPCODE
+  /-- Authoritative Answer: the responding name server is an authority for the domain name of the question. -/
+  AA : Bool
+  /-- TrunCation: the message was cut to the length that the transmission channel permits. -/
+  TC : Bool
+  /-- Recursion Desired, which is set in a query and copied into the response. -/
+  RD : Bool
+  /-- Recursion Available, which is set or cleared in a response. -/
+  RA : Bool
+  RCODE : DNS.RCODE
+deriving DecidableEq, Repr
+
+/--
+The question of a message. RFC 1034, 3.7.1; RFC 1035, 4.1.2. The QTYPEs that are not types (AXFR, MAILB, MAILA and
+`*`) and the QCLASS that is not a class (`*`) are left out for now, so the question asks for one type in one class.
+-/
+structure Question where
+  QNAME : Name
+  QTYPE : TYPE
+  QCLASS : CLASS
+deriving DecidableEq, Repr
+
+/--
+A message, which is a query or a response. RFC 1034, 3.7; RFC 1035, 4.1: the header, the question, and three
+sections of resource records. A message has one question here, where the format allows any number and says that
+the number is usually one. The octets of a message are not transcribed.
+-/
+structure Message where
+  Header : DNS.Header
+  Question : DNS.Question
+  /-- The records that answer the question. -/
+  Answer : List RR
+  /-- The records that point toward an authoritative name server. -/
+  Authority : List RR
+  /-- The records that relate to the query, and are not strictly answers for the question. -/
+  Additional : List RR
+deriving DecidableEq, Repr
 
 end DNS

@@ -3,10 +3,12 @@
 The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
 needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
-**State: the data, without the algorithms.** Names, resource records and zones are transcribed, with what the RFCs
-require of the records in a zone, the octets of names and records, the ranking of received data and what a cached
-negative answer covers. Messages, the resolver and the name server are placeholders. The top-level statement is
-written over them, with its hypotheses, and is not proved: 17 of the 132 declarations rest on `sorry`.
+**State: the data and the two algorithms, without the proof.** Names, resource records, zones and messages are
+transcribed, with what the RFCs require of the records in a zone, and so are the name server's algorithm and the
+resolver's. So are the octets of names and records, the ranking of received data and what a cached negative answer
+covers, which the two algorithms do not use yet. The octets of a whole message are not. The top-level statement is
+written over the algorithms, with its hypotheses, and is not proved: it is the one declaration of 161 that rests on
+`sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -25,7 +27,9 @@ resolver chooses on the way, and it finds exactly the addresses that the zones g
 servers may be broken: down, silent, failing, or without the zone they are listed for. None gives wrong data.
 
 - `lookup` is the resolver's algorithm (RFC 1034, 5.3.3) run for the A records and for the AAAA records, against
-  name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). It is defined, on two placeholders.
+  name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). The resolver takes as many steps as
+  it needs, so `lookup` is not computable: a run with a given number of steps is, and `Resolver.result_eq` turns
+  one that ends into the value of `lookup`.
 - `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
   algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
   names that it covers (RFC 4592).
@@ -36,8 +40,10 @@ servers may be broken: down, silent, failing, or without the zone they are liste
 
 The hypotheses were reasoned by hand from the texts, and that they are enough is not tested. They do not contradict
 each other: [DNS/Example.lean](DNS/Example.lean) proves them of a small database with a wildcard alias and
-incomplete glue, and of a network with a server that is down and one that fails. The head of
-[DNS/Host.lean](DNS/Host.lean) lists what they require of the two algorithms, and which choices are provisional.
+incomplete glue, and of a network with a server that is down and one that fails. It also runs the two algorithms
+there, for one host and one way of choosing. The head of [DNS/Host.lean](DNS/Host.lean) lists what the hypotheses
+require of the two algorithms, and which choices are provisional. The algorithms are written to meet them, and
+the clause table of RFC 1034 records each place where that goes beyond the text of 4.3.2 and 5.3.3.
 
 ## Layout
 
@@ -49,6 +55,7 @@ DNS/
   RFC/
     Rfc1034.lean      one module for each RFC, to follow the order of its text
     Rfc1034/
+      Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words
     Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, each with its folder

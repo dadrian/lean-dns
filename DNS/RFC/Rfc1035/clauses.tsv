@@ -40,7 +40,7 @@ clause	kind	leanNames	departure
 3.6	guidance		That the codes of TYPE and CLASS are among those of QTYPE and QCLASS belongs to 3.2.3 and 3.2.5.
 4	guidance		
 4.1	pending		
-4.1.1	pending	Failure Failure.response	Only the two response codes by which a server declines a query, for the statement in DNS/Host.lean. The response is declared without a body, because Message is a placeholder.
+4.1.1	pending	Failure Failure.response	Only the two response codes by which a server declines a query, for the statement in DNS/Host.lean. The octets of the header are to be transcribed.
 4.1.2	pending		
 4.1.3	defined	rdataOctets rrOctets	The form without compression, which a program is free to send. The octets of a TTL are by RFC 2181, 8, and those of an AAAA record by RFC 3596, 2.2. RDLENGTH is not cut, by rdataOctets_length_lt. That a record with a zero TTL is not cached is left out, since time is not modelled.
 4.1.3	proved	rdataOctets_length_lt octets_length	
