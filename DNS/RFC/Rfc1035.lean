@@ -5,7 +5,7 @@ import DNS.RFC.Rfc2181
 
 The octets of numbers, domain names and resource records, and how a name is read from a message that is compressed.
 The fields of resource records are types of `DNS/Basic.lean`, which this document shares with others. The format of a
-whole message is not transcribed yet.
+whole message is in `DNS/RFC/Rfc1035/Message.lean`.
 -/
 namespace DNS.RFC.Rfc1035
 

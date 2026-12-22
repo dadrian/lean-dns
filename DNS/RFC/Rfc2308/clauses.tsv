@@ -1,17 +1,18 @@
 clause	kind	leanNames	departure
 1	defined	IsQNAME	The other terms are defined where they are used. The text derives QNAME from the CNAME records of the answer, and so does this. RFC 8020, 1.1, keeps the word for the name in the question.
 2	guidance		
-2.1	pending		To be transcribed with messages.
+2.1	defined	IsNameError Denies InAuthority IsReferral	The four types of response differ only in the authority section, and all of them are name errors.
 2.1.1	guidance		
-2.2	pending		To be transcribed with messages.
+2.2	defined	IsEmptyAnswer IsNoData IsReferral InAuthority	No relevant answer is read as no record of the type and class of the question, whatever its name. The three types of response are the cases of IsNoData. The resolver of RFC 1034, 5.3.3, does not use these forms: it goes by the AA bit.
+2.2	proved	isNoData_iff_not_isReferral	
 2.2.1	guidance		
 3	defined	negativeTTL negativeSOA	The field is cut to 31 bits only when it is less than a TTL, so nothing is lost. SIG and NXT records are left out, since DNSSEC is outside the scope.
 3	proved	negativeTTL_toNat	
-3	pending		That the server includes the record, to be transcribed with the name server (RFC 1034, 4.3.2).
+3	elsewhere		RFC 1034, 4.3.2: NameServer.negativeAuthority puts the record in the authority section.
 4	elsewhere		3 and 5, for the TTL of negative answers, which is the meaning that the text keeps. The directive $TTL belongs to master files, which are outside the scope.
 5	defined	Negative Negative.Answers negativeTTL	What a cached answer is good for, without its age, since time is not modelled. NXT and SIG records are left out, since DNSSEC is outside the scope.
-5	pending		That an answer without an SOA record is not cached, to be transcribed with messages.
-6	pending		To be transcribed with a name server that has a cache. RFC 1034, 4.3.2, is declared without one.
+5	defined	Negative.IsFrom	The text says that a response without an SOA record "should not" be cached; this is read as a requirement.
+6	omitted		The name server of RFC 1034, 4.3.2, has no cache.
 7	guidance		
 7.1	omitted		Optional. The failure itself is in RFC 1035, 4.1.1. That it is cached for at most five minutes is left out, since time is not modelled.
 7.2	omitted		Optional. That a server gives no response is in DNS/Host.lean (Fault). That this is cached is left out, since time is not modelled.
