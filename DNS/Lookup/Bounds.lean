@@ -138,10 +138,10 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
     (search zones QTYPE .IN aliases original QNAME).Answer = [] ∨
     ∃ zone ∈ zones, ∃ data, dataFor zone QNAME = some data ∧
       ((search zones QTYPE .IN aliases original QNAME).Answer = data.filter (·.TYPE = QTYPE) ∨
-        ∃ rr ∈ data, (search zones QTYPE .IN aliases original QNAME).Answer = [rr] ∨
+        ∃ rr ∈ data, rr.TYPE = .CNAME ∧ ((search zones QTYPE .IN aliases original QNAME).Answer = [rr] ∨
           ∃ less target, aliases = less + 1 ∧ CNAME? rr = some target ∧
             (search zones QTYPE .IN aliases original QNAME).Answer =
-              rr :: (search zones QTYPE .IN less false target).Answer) := by
+              rr :: (search zones QTYPE .IN less false target).Answer)) := by
   generalize result_eq : search zones QTYPE .IN aliases original QNAME = result
   unfold search at result_eq
   split at result_eq
@@ -159,13 +159,14 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
         refine .inr ⟨zone, (nearestZone_eq_some nearest).1, data, data_eq, ?_⟩
         dsimp only at result_eq
         have found {rr : RR}
-            (h : (if QTYPE = .CNAME then none else data.find? (·.TYPE = .CNAME)) = some rr) : rr ∈ data := by
+            (h : (if QTYPE = .CNAME then none else data.find? (·.TYPE = .CNAME)) = some rr) :
+            rr ∈ data ∧ rr.TYPE = .CNAME := by
           split at h
           · cases h
-          · exact List.mem_of_find?_eq_some h
+          · exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
         split at result_eq
         · next rr less found_eq =>
-          refine .inr ⟨rr, found found_eq, ?_⟩
+          refine .inr ⟨rr, (found found_eq).1, (found found_eq).2, ?_⟩
           split at result_eq
           · next target cname =>
             subst result_eq
@@ -174,7 +175,7 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
             exact .inl rfl
         · next rr found_eq =>
           subst result_eq
-          exact .inr ⟨rr, found found_eq, .inl rfl⟩
+          exact .inr ⟨rr, (found found_eq).1, (found found_eq).2, .inl rfl⟩
         · subst result_eq
           exact .inl rfl
   · subst result_eq
@@ -210,7 +211,7 @@ theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
       aliases + 1 + (zones.flatMap (·.RRs)).length := by
   induction aliases generalizing original QNAME with
   | zero =>
-    rcases search_answer zones QTYPE 0 original QNAME with empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, h⟩⟩
+    rcases search_answer zones QTYPE 0 original QNAME with empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, -, h⟩⟩
     · rw [empty, List.length_nil]; omega
     · rw [plain]
       have := List.length_filter_le (fun rr : RR => decide (rr.TYPE = QTYPE)) data
@@ -222,7 +223,7 @@ theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
       · omega
   | succ aliases ih =>
     rcases search_answer zones QTYPE (aliases + 1) original QNAME with
-      empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, h⟩⟩
+      empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, -, h⟩⟩
     · rw [empty, List.length_nil]; omega
     · rw [plain]
       have := List.length_filter_le (fun rr : RR => decide (rr.TYPE = QTYPE)) data
