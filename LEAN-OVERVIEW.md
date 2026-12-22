@@ -5,8 +5,10 @@ needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolv
 
 **State: the data and the two algorithms, without the proof.** Names, resource records, zones and messages are
 transcribed, with what the RFCs require of the records in a zone, and so are the name server's algorithm and the
-resolver's. The octets of messages are not. The top-level statement is written over the algorithms, with its
-hypotheses, and is not proved: it is the one declaration of 133 that rests on `sorry`.
+resolver's. So are the octets of names and records, the ranking of received data and what a cached negative answer
+covers, which the two algorithms do not use yet. The octets of a whole message are not. The top-level statement is
+written over the algorithms, with its hypotheses, and is not proved: it is the one declaration of 161 that rests on
+`sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
