@@ -8,7 +8,7 @@ clause	kind	leanNames	departure
 2.2.1	guidance		
 3	defined	negativeTTL negativeSOA	The field is cut to 31 bits only when it is less than a TTL, so nothing is lost. SIG and NXT records are left out, since DNSSEC is outside the scope.
 3	proved	negativeTTL_toNat	
-3	pending		That the server includes the record. The name server of RFC 1034, 4.3.2, does not yet.
+3	elsewhere		RFC 1034, 4.3.2: NameServer.negativeAuthority puts the record in the authority section.
 4	elsewhere		3 and 5, for the TTL of negative answers, which is the meaning that the text keeps. The directive $TTL belongs to master files, which are outside the scope.
 5	defined	Negative Negative.Answers negativeTTL	What a cached answer is good for, without its age, since time is not modelled. NXT and SIG records are left out, since DNSSEC is outside the scope.
 5	defined	Negative.IsFrom	The text says that a response without an SOA record "should not" be cached; this is read as a requirement.

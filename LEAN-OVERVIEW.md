@@ -8,7 +8,7 @@ transcribed, with what the RFCs require of the records in a zone, and so are the
 resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
 message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
 yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 190 that rests on `sorry`.
+declaration of 191 that rests on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
