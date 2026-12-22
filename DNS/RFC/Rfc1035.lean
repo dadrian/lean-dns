@@ -20,4 +20,15 @@ def nameOctets (name : Name) : List UInt8 :=
 theorem nameOctets_length_le (name : Name) : (nameOctets name).length ≤ 255 := by
   simpa [nameOctets, List.length_flatMap] using name.length_le
 
+/--
+4.1.1: the response codes by which a name server reports that it did not process a query: Server failure (2) and
+Refused (5).
+-/
+inductive Failure where
+  | ServerFailure | Refused
+deriving DecidableEq, Repr
+
+/-- 4.1.1: the response to `query` that carries the response code and no records. -/
+def Failure.response (failure : Failure) (query : Message) : Message := sorry
+
 end DNS.RFC.Rfc1035

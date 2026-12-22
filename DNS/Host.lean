@@ -1,33 +1,77 @@
 import DNS.RFC.Rfc1034
+import DNS.RFC.Rfc1035
+import DNS.RFC.Rfc4592
 
 /-!
 # Looking up the addresses of a host
 
 This file is ours and transcribes no document. It states what the transcriptions under `DNS/RFC` are meant to add
 up to: a resolver that follows RFC 1034, asking name servers that follow RFC 1034, finds exactly the addresses
-that the zones hold for a host name.
+that the zones hold for a host name, although some of the name servers are down, fail or do not hold the zone
+that they are listed for.
 
-Nothing here is proved, and most of what the statement rests on is a placeholder.
+The statement is not proved, and the two algorithms that it speaks of are placeholders. The hypotheses were
+reasoned by hand from the texts, and that they are enough is not tested. `DNS/Example.lean` shows that they can be
+met. They hold of the whole database, which is provisional: a
+later statement may ask only for what a lookup of the host touches.
+
+## What the algorithms must do
+
+The hypotheses are enough only if the transcriptions of RFC 1034, 4.3.2 and 5.3.3, do the following.
+
+- The name server follows a CNAME record at a wildcard (RFC 4592, 3.2 and 3.3.3).
+- The resolver does not bound its work by a fixed number, since a chain of aliases can be of any length.
+- The resolver returns no records for a name that does not exist, also when an alias leads to it. This is
+  provisional: RFC 1034, 5.2.2, would have it report an error.
+- The resolver does not return glue as an answer (RFC 2181, 5.4.1), since glue may be incomplete.
+- The resolver takes an empty answer only from an authoritative response. A name server that holds no zone above
+  the name sends an empty response with no error, which must count as a failure of that server.
+- The resolver ignores a delegation that is not closer to the answer (RFC 1034, 5.3.3).
+- The resolver uses the addresses that it has for a name server, of both types, and looks up the addresses of a
+  name server only if it has none.
+- The resolver tries every address of every name server of a zone before it gives up. If it cannot find the
+  addresses of a name server, it goes on with the others.
 -/
 namespace DNS
-open RFC
+open RFC Rfc1034 Rfc4592
 
-/-- The name servers that a resolver can reach, at one moment. -/
+/-! ## The name servers -/
+
+/-- What goes wrong with a query at a name server that is running. -/
+inductive Fault where
+  /-- No response comes, as from a server that is overloaded. -/
+  | silent
+  /-- The server responds that it failed or refuses. -/
+  | failure (code : Rfc1035.Failure)
+
+/--
+The name servers that a resolver can reach, at one moment. A name server is honest: a response that is not a
+failure is the answer of RFC 1034, 4.3.2, from the zones that it holds.
+-/
 structure Network where
-  /-- The zones that the name server at an address holds, if there is a name server at that address. -/
+  /-- The zones that the name server at an address holds, if a name server is running at that address. -/
   server : Address → Option (List Zone)
+  /-- What goes wrong with a query sent to an address, if anything does. -/
+  fault : Address → Message → Option Fault
   /-- The servers that the resolver knows before it has asked anything: `SBELT` in RFC 1034, 5.3.2. -/
   SBELT : List Address
 
 /--
-The response to a query sent to an address. A name server there answers from its zones by the algorithm of
-RFC 1034, 4.3.2, and no query or response is lost.
+The response to a query sent to an address, if one comes. Where a name server is running and nothing goes wrong,
+it answers from its zones by the algorithm of RFC 1034, 4.3.2, and the query and the response are not lost.
 -/
 def Network.send (net : Network) (to : Address) (query : Message) : Option Message :=
-  (net.server to).map (Rfc1034.NameServer.algorithm · query)
+  (net.server to).bind fun zones =>
+    match net.fault to query with
+    | none => some (Rfc1034.NameServer.algorithm zones query)
+    | some .silent => none
+    | some (.failure code) => some (code.response query)
 
 /-- The address in an A or AAAA record, and `none` for a record of another type. -/
-def RR.address? : RR → Option Address := sorry
+def RR.address? : RR → Option Address
+  | ⟨_, .IN, _, .A a⟩ => some (.IPv4 a)
+  | ⟨_, .IN, _, .AAAA a⟩ => some (.IPv6 a)
+  | _ => none
 
 /--
 The addresses that a resolver finds for a host: the "host name to host address translation" of RFC 1034, 5.2.1,
@@ -39,40 +83,142 @@ def lookup (net : Network) (choice : Rfc1034.Resolver.Choice) (host : Name) : Op
   let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send choice host .AAAA
   return (A ++ AAAA).filterMap RR.address?
 
+/-! ## What the zones give -/
+
 /-- The zones of the domain name space, at one moment. -/
 structure Database where
   zones : List Zone
 
 /--
-The zones give `a` as an address of `host`. This is to be stated on the data alone, with no server, message or
+The zone has `rr` to answer for `name`: the record is at the name (RFC 1034, 4.3.2, step 3a), or the name does not
+exist and the record is at its source of synthesis (step 3c; RFC 4592, 3.3.1).
+-/
+def Zone.Gives (zone : Zone) (name : Name) (rr : RR) : Prop :=
+  rr ∈ zone.RRs ∧ (rr.NAME ≈ name ∨ ¬ Zone.Exists zone name ∧ Zone.IsSourceOfSynthesis zone name rr.NAME)
+
+/-- The zones met on the way down the delegations from the root towards `name`. -/
+inductive Database.Reaches (db : Database) (name : Name) : Zone → Prop
+  | root {zone} : zone ∈ db.zones → zone.origin ≈ Name.root → db.Reaches name zone
+  | cut {parent zone cut} : db.Reaches name parent → Zone.IsCut parent cut → IsSubdomain name cut →
+      zone ∈ db.zones → zone.origin ≈ cut → db.Reaches name zone
+
+/-- The zone where the way down ends: it is met on the way to `name` and is authoritative for it. -/
+def Database.IsAuthority (db : Database) (name : Name) (zone : Zone) : Prop :=
+  db.Reaches name zone ∧ Zone.IsAuthoritativeFor zone name
+
+/-- `name` is an alias for `target`: the zone that is authoritative for it gives a CNAME record. -/
+def Database.IsAlias (db : Database) (name target : Name) : Prop :=
+  ∃ zone rr, db.IsAuthority name zone ∧ zone.Gives name rr ∧ rr.RDATA = .CNAME target
+
+/--
+The zones give `a` as an address of `host`. This is stated on the data alone, with no server, message or
 algorithm:
 
 - the root zone is followed down its delegations to the zone that is authoritative for a name;
-- while that zone has a CNAME record at the name, the canonical name takes the name's place;
-- the name reached has an A or AAAA record with the address `a` in the zone that is authoritative for it.
+- while that zone gives a CNAME record for the name, the canonical name takes the name's place;
+- the zone that is authoritative for the name reached gives an A or AAAA record with the address `a`.
+
+A wildcard gives its records to the names that it covers. A name on a circle of aliases has no address.
 -/
-def Database.HasAddress (db : Database) (host : Name) (a : Address) : Prop := sorry
+inductive Database.HasAddress (db : Database) : Name → Address → Prop
+  | address {host a zone rr} : db.IsAuthority host zone → zone.Gives host rr → rr.address? = some a →
+      (¬ ∃ target, db.IsAlias host target) → db.HasAddress host a
+  | alias {host target a} : db.IsAlias host target → db.HasAddress target a → db.HasAddress host a
+
+/-! ## The hypothesis on the zones -/
 
 /--
-The zones are such that every lookup can end:
-
-- there is one zone for each origin, and the root zone is among them;
-- each zone satisfies the requirements of the documents, such as that a CNAME record is alone at its name;
-- each delegation leads to a zone of the database, and the glue beside it is the addresses of that zone's name
-  servers;
-- no chain of CNAME records returns to a name on it;
-- the name servers of the zones can be found in turn: no zones need each other's name servers in a circle.
+No name server of the zone needs its own address to be found: for each name server that the delegation names and
+the parent has no address for, every zone on the way to the server's name is itself without such a circle.
 -/
-def Database.WellFormed (db : Database) : Prop := sorry
+inductive Database.Grounded (db : Database) : Zone → Prop
+  | root {zone} : zone ∈ db.zones → zone.origin ≈ Name.root → db.Grounded zone
+  | delegated {parent zone} : db.Grounded parent → zone ∈ db.zones → Zone.IsCut parent zone.origin →
+      (∀ ns ∈ parent.RRs, ns.NAME ≈ zone.origin → ∀ host, ns.RDATA = .NS host →
+        (¬ ∃ rr ∈ parent.RRs, IsAddressFor rr ns) → ∀ other, db.Reaches host other → db.Grounded other) →
+      db.Grounded zone
+
+/-- The zones are such that a lookup always ends and no record misleads it. Nothing here speaks of a server. -/
+structure Database.WellFormed (db : Database) : Prop where
+  /-- Only the Internet class is modelled. -/
+  internet : ∀ zone ∈ db.zones, zone.CLASS = .IN
+  /-- There is a root zone. -/
+  root : ∃ zone ∈ db.zones, zone.origin ≈ Name.root
+  /-- There is one zone for each origin. -/
+  unique : ∀ a ∈ db.zones, ∀ b ∈ db.zones, a.origin ≈ b.origin → a = b
+  /-- Each zone satisfies RFC 1034, 4.2.1. -/
+  zone : ∀ zone ∈ db.zones, Zone.WellFormed zone
+  /-- RFC 1034, 3.6.2; RFC 2181, 10.1: a CNAME record is alone at its name. -/
+  cname : ∀ zone ∈ db.zones, CNAMEIsAlone zone.RRs
+  /-- RFC 2181, 10.3: the name of a name server is not an alias. -/
+  server : ∀ zone ∈ db.zones, ∀ ns ∈ zone.RRs, ∀ host, ns.RDATA = .NS host →
+    ¬ ∃ target, db.IsAlias host target
+  /-- RFC 4592, 4.2: no wildcard domain name owns an NS record, whose meaning is poorly defined. -/
+  wildcard : ∀ zone ∈ db.zones, ∀ ns ∈ zone.RRs, ns.TYPE = .NS → ¬ IsWildcard ns.NAME
+  /-- Each delegation leads to a zone of the database. -/
+  delegation : ∀ parent ∈ db.zones, ∀ cut, Zone.IsCut parent cut → ∃ zone ∈ db.zones, zone.origin ≈ cut
+  /-- Each zone is delegated: the way down to its own origin reaches it. -/
+  delegated : ∀ zone ∈ db.zones, db.Reaches zone.origin zone
+  /--
+  An address that a zone holds without authority is right. Glue may be any subset of the addresses of a name
+  server.
+  -/
+  glue : ∀ zone ∈ db.zones, ∀ rr ∈ zone.RRs, ∀ a, rr.address? = some a →
+    ¬ Zone.IsAuthoritativeFor zone rr.NAME → db.HasAddress rr.NAME a
+  /-- No chain of aliases returns to a name on it. -/
+  noLoop : ∀ a b, Relation.TransGen db.IsAlias a b → ¬ a ≈ b
+  /--
+  No zones need each other's name servers in a circle. A resolver that picks a server without an address each
+  time would otherwise never end, even where another server of the zone works.
+
+  This is ruled out for now and may change: the condition can go if the resolver is made to notice that it is
+  already looking for the address of a name server, which real resolvers do and RFC 1034 does not describe.
+  -/
+  noCircle : ∀ zone ∈ db.zones, db.Grounded zone
+
+/-! ## The hypothesis on the name servers -/
+
+/-- There is a name server at `a`, and it holds the zone. -/
+def Network.Holds (net : Network) (a : Address) (zone : Zone) : Prop :=
+  ∃ zones, net.server a = some zones ∧ zone ∈ zones
+
+/-- The name server at `a` works for the zone: it holds the zone, and nothing goes wrong with any query. -/
+def Network.Works (net : Network) (a : Address) (zone : Zone) : Prop :=
+  net.Holds a zone ∧ ∀ query, net.fault a query = none
 
 /--
-The name servers serve the zones:
-
-- `SBELT` is not empty, and at each of its addresses is a name server that holds the root zone;
-- at every address that the zones give for a name server of a zone is a name server that holds that zone;
-- no name server holds a zone that is not in the database.
+The resolver is sure to learn `a` as an address of the name server `host`: the zones give it, and no zone that
+holds addresses for `host` leaves it out. Glue that omits an address would otherwise hide it, since a resolver
+that has some address for a name server does not look for more.
 -/
-def Network.Serves (net : Network) (db : Database) : Prop := sorry
+def Database.Offers (db : Database) (host : Name) (a : Address) : Prop :=
+  db.HasAddress host a ∧ ∀ zone ∈ db.zones, (∃ rr ∈ zone.RRs, rr.NAME ≈ host ∧ rr.address?.isSome) →
+    ∃ rr ∈ zone.RRs, rr.NAME ≈ host ∧ rr.address? = some a
+
+/--
+The resolver can reach a name server that works for the zone. For the root, one is in `SBELT`. For another zone,
+the parent can be reached, and an NS record of the delegation names a server that works for the zone at an
+address the resolver is sure to learn. If the parent has no address for that server, the zones on the way to the
+server's name can be reached too.
+-/
+inductive Network.Reachable (net : Network) (db : Database) : Zone → Prop
+  | root {zone a} : zone ∈ db.zones → zone.origin ≈ Name.root → a ∈ net.SBELT → net.Works a zone →
+      net.Reachable db zone
+  | delegated {parent zone ns host a} : net.Reachable db parent → zone ∈ db.zones →
+      Zone.IsCut parent zone.origin → ns ∈ parent.RRs → ns.NAME ≈ zone.origin → ns.RDATA = .NS host →
+      db.Offers host a → net.Works a zone →
+      ((¬ ∃ rr ∈ parent.RRs, IsAddressFor rr ns) → ∀ other, db.Reaches host other → net.Reachable db other) →
+      net.Reachable db zone
+
+/--
+The name servers serve the zones, although some of them may be broken. A broken name server is down, gives no
+response, responds with a failure, or does not hold the zone that it is listed for. It never gives wrong data.
+-/
+structure Network.Serves (net : Network) (db : Database) : Prop where
+  /-- No name server holds a zone that is not in the database, such as an old copy. -/
+  only : ∀ a zone, net.Holds a zone → zone ∈ db.zones
+  /-- At least one name server works for each zone, where the resolver can reach it. -/
+  reachable : ∀ zone ∈ db.zones, net.Reachable db zone
 
 /--
 **The top-level statement.** If the zones are well formed and the name servers serve them, then a lookup of the
