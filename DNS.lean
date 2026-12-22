@@ -16,3 +16,5 @@ import DNS.Lookup.Zones
 import DNS.Lookup.NameServer
 import DNS.Lookup.Response
 import DNS.Lookup.Safety
+import DNS.Lookup.Levels
+import DNS.Lookup.Referral

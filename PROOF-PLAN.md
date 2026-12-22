@@ -67,6 +67,11 @@ Its hypotheses are `Database.WellFormed` and `Serves.only` alone.
 
 ### Part 5. Liveness (not proved; the hard part)
 
+Proved so far, as pieces that part 5 needs: the levels below (`DNS/Lookup/Levels.lean`: `Network.ReachableAt`,
+`Serves.level`), and what a name server's referral holds and what step 4 makes of every honest response
+(`DNS/Lookup/Referral.lean`: `analyze_algorithm`, with `DelegationOK` for the records of a delegation). The
+invariant on the cache, the bound on the work and the induction are not written.
+
 Levels. `Network.Reachable` is inductive, so each zone has a least level: the root has level 0, and a zone
 reached through the name server `host` has a level above that of its parent and, if the parent has no address
 for `host`, above those of the zones on the way to `host`. A name is *within* level `m` if all zones on the way

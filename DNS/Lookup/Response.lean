@@ -123,6 +123,20 @@ def AnalysisOK (db : Database) (SNAME : Name) (STYPE : TYPE) : Analysis → Prop
   | .alias target answers => db.IsAlias SNAME target ∧ CacheOK db answers
   | _ => True
 
+/--
+What step 4 may make of the response of a name server that is honest and does not fail: as `AnalysisOK`, and if
+the response has authority, an answer or an alias.
+-/
+def AnalysisGood (db : Database) (SNAME : Name) (STYPE : TYPE) (authoritative : Bool) : Analysis → Prop
+  | .answer result answers => ResultOK db SNAME STYPE result ∧ CacheOK db answers
+  | .alias target answers => db.IsAlias SNAME target ∧ CacheOK db answers
+  | _ => authoritative = false
+
+theorem AnalysisGood.ok {db : Database} {SNAME : Name} {STYPE : TYPE} {authoritative : Bool}
+    {analysis : Analysis} (h : AnalysisGood db SNAME STYPE authoritative analysis) :
+    AnalysisOK db SNAME STYPE analysis := by
+  cases analysis <;> first | exact h | trivial
+
 /-- The response that the name server makes of what steps 2 to 4 found, with any additional section. -/
 def respond (query : Message) (found : Found) (Additional : List RR) : Message where
   Header := { query.Header with
@@ -143,7 +157,7 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
         Chain db STYPE target rest) ∨
       (found.authoritative = true ∧ found.nameError = false ∧ ∃ zone, db.IsAuthority SNAME zone ∧
         (∀ rr0, Zone.Gives zone SNAME rr0 → rr0.TYPE ≠ .CNAME) ∧ DataAt zone SNAME STYPE found.Answer)) :
-    AnalysisOK db SNAME STYPE
+    AnalysisGood db SNAME STYPE found.authoritative
       (analyze SNAME STYPE count (query SNAME STYPE n) (respond (query SNAME STYPE n) found Additional)) := by
   obtain ⟨authoritative, nameError, Answer, Authority, Additional'⟩ := found
   dsimp only at spec
@@ -152,8 +166,8 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
     ⟨rfl, rfl, zone, authority, plain, data⟩
   · simp [analyze, respond, query]
     split
-    · split <;> trivial
-    · trivial
+    · split <;> rfl
+    · rfl
   · simp [analyze, respond, query]
     refine ⟨fun a has => ?_, fun _ mem => absurd mem List.not_mem_nil⟩
     obtain ⟨rr, gives, -⟩ :=
@@ -209,12 +223,13 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
         | none => rfl
         | some target =>
           exact absurd ((type_of_cname? cname).symm.trans (data.1 x (List.mem_filter.1 mem).1).2.1).symm ne
-      simp only [none]
-      split
-      · next empty =>
-        subst empty
-        exact ⟨fun a => by simpa using key a, fun _ mem => absurd mem List.not_mem_nil⟩
-      · trivial
+      next no_data =>
+      have empty : Answer = [] := by
+        refine List.eq_nil_iff_forall_not_mem.2 fun rr mem => no_data ⟨rr, mem, ?_⟩
+        exact ⟨(data.1 rr mem).1, (data.1 rr mem).2.1, internet rr mem⟩
+      subst empty
+      simp only [none, ↓reduceIte]
+      exact ⟨fun a => by simpa using key a, fun _ mem => absurd mem List.not_mem_nil⟩
 
 /--
 What step 4 of the resolver's algorithm makes of the response of a name server that holds zones of a well-formed
@@ -224,7 +239,8 @@ the records to cache are true.
 theorem analyze_honest {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) (SNAME : Name)
     (count : Int) (n : Nat) :
-    AnalysisOK db SNAME STYPE
+    AnalysisGood db SNAME STYPE
+      (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).authoritative
       (analyze SNAME STYPE count (query SNAME STYPE n) (NameServer.algorithm zones (query SNAME STYPE n))) := by
   have ne : STYPE ≠ .CNAME := by rcases type with rfl | rfl <;> decide
   have spec := search_spec wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME

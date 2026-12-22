@@ -21,7 +21,8 @@ inductive Network.ReachableAt (net : Network) (db : Database) : Nat → Zone →
   | delegated {level parent zone ns host a} : net.ReachableAt db level parent → zone ∈ db.zones →
       Zone.IsCut parent zone.origin → ns ∈ parent.RRs → ns.NAME ≈ zone.origin → ns.RDATA = .NS host →
       db.Offers host a → net.Works a zone →
-      ((¬ ∃ rr ∈ parent.RRs, IsAddressFor rr ns) → ∀ other, db.Reaches host other → net.ReachableAt db level other) →
+      ((¬ ∃ rr ∈ parent.RRs, IsAddressFor rr ns) →
+        ∀ other, db.Reaches host other → net.ReachableAt db level other) →
       net.ReachableAt db (level + 1) zone
 
 theorem Network.ReachableAt.mem {net : Network} {db : Database} {level : Nat} {zone : Zone}

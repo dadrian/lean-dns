@@ -81,7 +81,7 @@ theorem analyze_send {db : Database} {net : Network} (wf : db.WellFormed)
   obtain ⟨zones, server, sent⟩ := Option.bind_eq_some_iff.1 sent
   split at sent
   · cases sent
-    exact analyze_honest wf (fun zone mem => only address zone ⟨zones, server, mem⟩) type SNAME count n
+    exact (analyze_honest wf (fun zone mem => only address zone ⟨zones, server, mem⟩) type SNAME count n).ok
   · cases sent
   · cases sent
     rw [analyze_failure]
