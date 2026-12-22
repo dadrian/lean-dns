@@ -1,3 +1,4 @@
+import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc4592
 
 /-!
@@ -55,6 +56,13 @@ def addresses (zones : List Zone) (QCLASS : CLASS) (host : Name) : List RR :=
   if authoritative.isEmpty then zones.flatMap held else authoritative
 
 /--
+4.3.2: the SOA record of the zone, for the authority section of a response which says that the name does not
+exist or has no data of the type. RFC 2308, 3, requires it there, with the TTL of a negative answer.
+-/
+def negativeAuthority (zone : Zone) : List RR :=
+  (zone.RRs.filter fun rr => rr.NAME ≈ zone.origin).filterMap Rfc2308.negativeSOA
+
+/--
 4.3.2: the source of synthesis for a QNAME that does not exist in the zone, as the labels of its name after case
 folding: the asterisk label below the closest encloser (RFC 4592, 3.3.1). It is `none` if no name at or above
 QNAME exists in the zone, which is the case only when the zone has no records.
@@ -95,7 +103,7 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
             else none
       match data with
       -- 3c. The "*" label does not exist: a name error, if the name is the original QNAME.
-      | none => { authoritative := true, nameError := original }
+      | none => { authoritative := true, nameError := original, Authority := negativeAuthority zone }
       | some data =>
         -- 3a., 3c. If the data is a CNAME, and QTYPE doesn't match CNAME, copy it and go back to step 1.
         match if QTYPE = .CNAME then none else data.find? (·.TYPE = .CNAME), aliases with
@@ -107,7 +115,9 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
           | none => { authoritative := true, Answer := [alias] }
         | some alias, 0 => { authoritative := true, Answer := [alias] }
         -- 3a., 3c. Otherwise, copy all RRs which match QTYPE.
-        | none, _ => { authoritative := true, Answer := data.filter (·.TYPE = QTYPE) }
+        | none, _ =>
+          let Answer := data.filter (·.TYPE = QTYPE)
+          { authoritative := true, Answer, Authority := if Answer.isEmpty then negativeAuthority zone else [] }
   -- 4. No zone is an ancestor of QNAME. There is no cache, so nothing is found.
   | none => {}
 
