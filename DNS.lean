@@ -18,3 +18,4 @@ import DNS.Lookup.Response
 import DNS.Lookup.Safety
 import DNS.Lookup.Levels
 import DNS.Lookup.Referral
+import DNS.Lookup.Bounds
