@@ -4,8 +4,9 @@ The aim is a Lean model of the DNS standards that is enough to resolve a domain 
 needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
 **State: the data, without the algorithms.** Names, resource records and zones are transcribed, with what the RFCs
-require of the records in a zone. Messages, the resolver and the name server are placeholders. The top-level
-statement is written over them, with its hypotheses, and is not proved: 17 of the 104 declarations rest on `sorry`.
+require of the records in a zone, the octets of names and records, the ranking of received data and what a cached
+negative answer covers. Messages, the resolver and the name server are placeholders. The top-level statement is
+written over them, with its hypotheses, and is not proved: 17 of the 132 declarations rest on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
