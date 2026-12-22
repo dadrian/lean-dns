@@ -10,3 +10,5 @@ import DNS.RFC.Rfc4592
 import DNS.RFC.Rfc8020
 import DNS.Host
 import DNS.Example
+import DNS.Lookup.Names
+import DNS.Lookup.Zones
