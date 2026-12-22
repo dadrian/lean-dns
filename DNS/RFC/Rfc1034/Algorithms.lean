@@ -8,7 +8,7 @@ This file is part of the module of RFC 1034, and its clauses are in the same tab
 the definitions of that document.
 
 The name server gives no recursive service and has no cache. The resolver starts from an empty cache, and no time
-passes during a request. Where the text leaves something open, or the top-level statement in `DNS/Host.lean` needs
+passes during a request. Its work on a request is limited by a counter, as RFC 1035, 7.1, requires. Where the text leaves something open, or the top-level statement in `DNS/Host.lean` needs
 more than the text says, the clause table records the departure.
 -/
 namespace DNS.RFC.Rfc1034
@@ -192,7 +192,10 @@ inductive Result where
   | data (rrs : List RR)
   /-- The name does not exist. -/
   | nameError
-  /-- A temporary failure (5.2.3): no name server that the resolver could ask gave a response that it could use. -/
+  /--
+  A temporary failure (5.2.3): no name server that the resolver could ask gave a response that it could use, or
+  the work on the request reached its limit.
+  -/
   | failure
 deriving DecidableEq, Repr
 
@@ -276,172 +279,102 @@ def query (SNAME : Name) (STYPE : TYPE) (n : Nat) : Message where
 mutual
 
 /--
-5.3.3: the algorithm from step 1, for the records of type STYPE at SNAME. `fuel` bounds the steps taken, and the
-value is `none` if they are not enough. Otherwise it is what the request returns, with the state that it leaves.
+5.3.3: the algorithm from step 1, for the records of type STYPE at SNAME. The value is what the request returns,
+with the state that it leaves.
+
+`counter` limits the work on the request (RFC 1035, 7.1): it is decremented at each action, and at zero the
+request ends with a temporary failure.
 -/
 def request (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
-    (fuel : Nat) → (SNAME : Name) → (STYPE : TYPE) → State → Option (Result × State)
-  | 0, _, _, _ => none
-  | fuel + 1, SNAME, STYPE, state =>
+    (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → State → Result × State
+  | 0, _, _, state => (.failure, state)
+  | counter + 1, SNAME, STYPE, state =>
     let here := state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME
     -- 1. See if the answer is in local information.
     let data := here.filter (·.TYPE = STYPE)
-    if ¬ data.isEmpty then some (.data data, state)
+    if ¬ data.isEmpty then (.data data, state)
     else match here.findSome? CNAME? with
       -- 1. A CNAME that an earlier response showed (4c): change SNAME to the canonical name.
-      | some target => request SBELT send choice fuel target STYPE state
+      | some target => request SBELT send choice counter target STYPE state
       -- 2. Find the best servers to ask.
-      | none => ask SBELT send choice fuel SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+      | none => ask SBELT send choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
 
 /--
-5.3.3: the algorithm from step 3, with the servers of SLIST. `fuel` bounds the steps taken, as in `request`.
+5.3.3: the algorithm from step 3, with the servers of SLIST. `counter` limits the work, as in `request`.
 -/
 def ask (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
-    (fuel : Nat) → (SNAME : Name) → (STYPE : TYPE) → SLIST → State → Option (Result × State)
-  | 0, _, _, _, _ => none
-  | fuel + 1, SNAME, STYPE, SLIST, state =>
+    (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → SLIST → State → Result × State
+  | 0, _, _, _, state => (.failure, state)
+  | counter + 1, SNAME, STYPE, SLIST, state =>
     let index := choice state.choices % SLIST.entries.length
     let rest := { SLIST with entries := SLIST.entries.eraseIdx index }
     let next := { state with choices := state.choices + 1 }
     match SLIST.entries[index]? with
     -- 3. No server is left to ask: the request fails.
-    | none => some (.failure, state)
+    | none => (.failure, state)
     -- 2. The addresses of a name server are not available: look for them, and go on with the other servers.
+    -- The two requests for them start with a lower counter than this one had (RFC 1035, 7.1).
     | some (.server host) =>
-      match request SBELT send choice fuel host .A next with
-      | none => none
-      | some (A, state) =>
-        match request SBELT send choice fuel host .AAAA state with
-        | none => none
-        | some (AAAA, state) =>
-          let records : Result → List RR
-            | .data rrs => rrs
-            | _ => []
-          let addresses := (records A ++ records AAAA).filterMap RR.address?
-          ask SBELT send choice fuel SNAME STYPE
-            { rest with entries := rest.entries ++ addresses.map .address } state
+      let (A, found) := request SBELT send choice counter host .A next
+      let (AAAA, found) := request SBELT send choice counter host .AAAA found
+      match A, AAAA with
+      -- A request for the addresses failed. The server is dropped, and so is what the two requests cached:
+      -- addresses of one type alone could hide the address at which the server works.
+      | .failure, _ | _, .failure =>
+        ask SBELT send choice counter SNAME STYPE rest { next with choices := found.choices }
+      | A, AAAA =>
+        let records : Result → List RR
+          | .data rrs => rrs
+          | _ => []
+        let addresses := (records A ++ records AAAA).filterMap RR.address?
+        ask SBELT send choice counter SNAME STYPE
+          { rest with entries := rest.entries ++ addresses.map .address } found
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
       let query := query SNAME STYPE state.choices
       match send address query with
       -- 3. No response: go on with the other addresses.
-      | none => ask SBELT send choice fuel SNAME STYPE rest next
+      | none => ask SBELT send choice counter SNAME STYPE rest next
       -- 4. Analyze the response.
       | some response =>
         match analyze SNAME STYPE SLIST.count query response with
         -- 4a. Cache the data and return it to the client.
         | .answer result answers =>
-          some (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers })
+          (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers })
         -- 4b. Cache the delegation information, and go to step 2.
         | .delegation rrs =>
           let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs }
-          ask SBELT send choice fuel SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+          ask SBELT send choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
         -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1.
         | .alias target answers =>
-          request SBELT send choice fuel target STYPE
+          request SBELT send choice counter target STYPE
             { next with CACHE.answers := CACHE.add next.CACHE.answers answers }
         -- 4d. Delete the address from SLIST and go back to step 3.
-        | .bizarre => ask SBELT send choice fuel SNAME STYPE rest next
+        | .bizarre => ask SBELT send choice counter SNAME STYPE rest next
 
 end
 
 /--
-5.3.3: a step more of fuel does not change what a request returns, once the fuel is enough for it to end. This
-is ours, to show that the bound on the steps is not part of the algorithm.
--/
-theorem fuel_succ (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) (fuel : Nat) :
-    (∀ SNAME STYPE state r, request SBELT send choice fuel SNAME STYPE state = some r →
-      request SBELT send choice (fuel + 1) SNAME STYPE state = some r) ∧
-    (∀ SNAME STYPE SLIST state r, ask SBELT send choice fuel SNAME STYPE SLIST state = some r →
-      ask SBELT send choice (fuel + 1) SNAME STYPE SLIST state = some r) := by
-  induction fuel with
-  | zero => constructor <;> intros <;> simp_all [request, ask]
-  | succ fuel ih =>
-    obtain ⟨ihr, iha⟩ := ih
-    constructor
-    · intro SNAME STYPE state r h
-      rw [request] at h ⊢
-      simp only at h ⊢
-      split at h
-      · rename_i c
-        simp only [c]; exact h
-      · rename_i c
-        simp only [c, ↓reduceIte]
-        split at h
-        · exact ihr _ _ _ _ h
-        · exact iha _ _ _ _ _ h
-    · intro SNAME STYPE SLIST state r h
-      rw [ask] at h ⊢
-      simp only at h ⊢
-      split at h
-      · simp [*] at h ⊢
-      · split at h
-        · simp at h
-        · rename_i hA
-          rw [ihr _ _ _ _ hA]
-          simp only
-          split at h
-          · simp at h
-          · rename_i hB
-            rw [ihr _ _ _ _ hB]
-            exact iha _ _ _ _ _ h
-      · split at h
-        · exact iha _ _ _ _ _ h
-        · split at h
-          · exact h
-          · exact iha _ _ _ _ _ h
-          · exact ihr _ _ _ _ h
-          · exact iha _ _ _ _ _ h
-
-/-- 5.3.3: more fuel does not change what a request returns, once the fuel is enough for it to end. -/
-theorem request_mono {SBELT : List Address} {send : Address → Message → Option Message} {choice : Choice}
-    {fuel more : Nat} {SNAME : Name} {STYPE : TYPE} {state : State} {r : Result × State} (le : fuel ≤ more)
-    (returns : request SBELT send choice fuel SNAME STYPE state = some r) :
-    request SBELT send choice more SNAME STYPE state = some r := by
-  induction le with
-  | refl => exact returns
-  | step _ ih => exact (fuel_succ SBELT send choice _).1 _ _ _ _ ih
-
-/--
 5.3.3: what a request for the records of type `STYPE` at `SNAME` returns, in the Internet class and from an
 empty cache. `SBELT` is the servers that the resolver knows at the start (5.3.2), and `send` gives the response
-of the name server at an address to a query, if one comes.
-
-The algorithm takes as many steps as it needs, without a bound. The value is `none` if it does not end.
+of the name server at an address to a query, if one comes. `limit` is the initial value of the counter that
+limits the work on the request (RFC 1035, 7.1).
 -/
-noncomputable def result (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice)
-    (SNAME : Name) (STYPE : TYPE) : Option Result :=
-  open Classical in
-  if ends : ∃ fuel, (request SBELT send choice fuel SNAME STYPE {}).isSome then
-    (request SBELT send choice (Classical.choose ends) SNAME STYPE {}).map (·.1)
-  else none
-
-/-- 5.3.3: if a request ends with some fuel, then what it returns with that fuel is its result. -/
-theorem result_eq {SBELT : List Address} {send : Address → Message → Option Message} {choice : Choice}
-    {SNAME : Name} {STYPE : TYPE} {r : Result} (fuel : Nat)
-    (returns : (request SBELT send choice fuel SNAME STYPE {}).map (·.1) = some r) :
-    result SBELT send choice SNAME STYPE = some r := by
-  obtain ⟨⟨r, state⟩, eq, rfl⟩ := Option.map_eq_some_iff.1 returns
-  have ends : ∃ fuel, (request SBELT send choice fuel SNAME STYPE {}).isSome := ⟨fuel, by simp [eq]⟩
-  obtain ⟨other, eq'⟩ := Option.isSome_iff_exists.1 (Classical.choose_spec ends)
-  have same : other = (r, state) := by
-    rcases Nat.le_total fuel (Classical.choose ends) with le | le
-    · exact Option.some.inj ((request_mono le eq).symm.trans eq').symm
-    · exact Option.some.inj ((request_mono le eq').symm.trans eq)
-  simp [result, ends, eq', same]
+def result (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (choice : Choice)
+    (SNAME : Name) (STYPE : TYPE) : Result :=
+  (request SBELT send choice limit SNAME STYPE {}).1
 
 /--
 5.3.3: the resolver's algorithm for the records of type `STYPE` at `SNAME`, as `result`, for a client that wants
 only the records. The value is the records that answer the request, which are none if the name does not exist or
-has no data of the type. It is `none` if the request fails or the algorithm does not end.
+has no data of the type. It is `none` if the request fails, as it does when the work reaches the limit.
 -/
-noncomputable def algorithm (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice)
+def algorithm (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (choice : Choice)
     (SNAME : Name) (STYPE : TYPE) : Option (List RR) :=
-  match result SBELT send choice SNAME STYPE with
-  | some (.data rrs) => some rrs
-  | some .nameError => some []
-  | some .failure => none
-  | none => none
+  match result SBELT send limit choice SNAME STYPE with
+  | .data rrs => some rrs
+  | .nameError => some []
+  | .failure => none
 
 end Resolver
 

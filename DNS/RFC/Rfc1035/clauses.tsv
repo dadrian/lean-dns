@@ -70,9 +70,9 @@ clause	kind	leanNames	departure
 6.4.3	omitted		Inverse queries are optional and outside the scope.
 6.5	guidance		
 7	guidance		
-7.1	elsewhere		RFC 1034, 5.3.3, whose resolver has no limit on the work of a request, although the text here requires one. The rest is guidance.
+7.1	elsewhere		RFC 1034, 5.3.3: Resolver.request and Resolver.ask count the work of a request down from a limit, and a request for the addresses of a name server starts with a lower counter. The rest is guidance.
 7.2	elsewhere		RFC 1034, 5.3.3: Resolver.bestServers fills SLIST, and an address is not selected again. Times and histories are guidance.
-7.2	pending		To go back to an ancestor zone if the only servers are those that would look up their own addresses. DNS/Host.lean rules this case out for now (Database.WellFormed.noCircle).
+7.2	omitted		To go back to an ancestor zone if the only servers are those that would look up their own addresses. The text expects this when records expire or a search for NS records is cached, and nothing expires during a request in RFC 1034, 5.3.3. Requests that need each other in a circle end by the counter of 7.1.
 7.3	elsewhere		RFC 1034, 5.3.3: Resolver.analyze matches a response to a query by its ID and question. That long TTLs are limited is optional.
 7.4	pending		That a set from a truncated response is not cached, and neither is the result of a query whose QNAME contains the label "*". That sets of records are never combined is in RFC 2181, 5.4.
 8	omitted		Mail is outside the scope: see TYPE.

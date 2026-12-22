@@ -21,17 +21,26 @@ The hypotheses are enough only if the transcriptions of RFC 1034, 4.3.2 and 5.3.
 written to do each of these, and the clause table of RFC 1034 records where that departs from the text.
 
 - The name server follows a CNAME record at a wildcard (RFC 4592, 3.2 and 3.3.3).
-- The resolver does not bound its work by a fixed number, since a chain of aliases can be of any length.
+- The resolver limits its work by a counter (RFC 1035, 7.1), and ends with a failure when the counter runs out.
+  The limit is a parameter, and the statement holds for every limit that is large enough.
+- A request that the resolver starts for the addresses of a name server gets a lower counter (RFC 1035, 7.1).
+  This is what ends the search when zones need each other's name servers in a circle: the requests on the circle
+  run out and fail, and the request that started them goes on with the other name servers.
+- If such a request fails, the resolver forgets what it cached. Otherwise it could keep the addresses of one type
+  for a name server, and never learn the address of the other type at which the name server works.
 - The resolver returns no records for a name that does not exist, also when an alias leads to it. This is
   provisional: RFC 1034, 5.2.2, would have it report an error.
 - The resolver does not return glue as an answer (RFC 2181, 5.4.1), since glue may be incomplete.
-- The resolver takes an empty answer only from an authoritative response. A name server that holds no zone above
-  the name sends an empty response with no error, which must count as a failure of that server.
+- The resolver takes an answer only from an authoritative response. A name server that holds no zone above the
+  name sends an empty response with no error, which must count as a failure of that server.
 - The resolver ignores a delegation that is not closer to the answer (RFC 1034, 5.3.3).
 - The resolver uses the addresses that it has for a name server, of both types, and looks up the addresses of a
   name server only if it has none.
 - The resolver tries every address of every name server of a zone before it gives up. If it cannot find the
   addresses of a name server, it goes on with the others.
+
+A loop of aliases is still ruled out (`noLoop`). The counter ends a lookup that meets one, with a failure, which
+cannot be told from a limit that is too small. Circles among the names of name servers are no longer ruled out.
 -/
 namespace DNS
 open RFC Rfc1034 Rfc4592
@@ -71,11 +80,13 @@ def Network.send (net : Network) (to : Address) (query : Message) : Option Messa
 /--
 The addresses that a resolver finds for a host: the "host name to host address translation" of RFC 1034, 5.2.1,
 by the resolver's algorithm (5.3.3) for the A records and for the AAAA records. `choice` is what that algorithm
-leaves to the resolver. The value is `none` if a request fails or does not end.
+leaves to the resolver, and `limit` is the limit on the work of each of the two requests (RFC 1035, 7.1). The
+value is `none` if a request fails, as it does when its work reaches the limit.
 -/
-noncomputable def lookup (net : Network) (choice : Rfc1034.Resolver.Choice) (host : Name) : Option (List Address) := do
-  let A ← Rfc1034.Resolver.algorithm net.SBELT net.send choice host .A
-  let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send choice host .AAAA
+def lookup (net : Network) (limit : Nat) (choice : Rfc1034.Resolver.Choice) (host : Name) :
+    Option (List Address) := do
+  let A ← Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .A
+  let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .AAAA
   return (A ++ AAAA).filterMap RR.address?
 
 /-! ## What the zones give -/
@@ -123,17 +134,9 @@ inductive Database.HasAddress (db : Database) : Name → Address → Prop
 /-! ## The hypothesis on the zones -/
 
 /--
-No name server of the zone needs its own address to be found: for each name server that the delegation names and
-the parent has no address for, every zone on the way to the server's name is itself without such a circle.
+The zones are such that no record misleads a lookup, and no chain of aliases is endless. Nothing here speaks of a
+server.
 -/
-inductive Database.Grounded (db : Database) : Zone → Prop
-  | root {zone} : zone ∈ db.zones → zone.origin ≈ Name.root → db.Grounded zone
-  | delegated {parent zone} : db.Grounded parent → zone ∈ db.zones → Zone.IsCut parent zone.origin →
-      (∀ ns ∈ parent.RRs, ns.NAME ≈ zone.origin → ∀ host, ns.RDATA = .NS host →
-        (¬ ∃ rr ∈ parent.RRs, IsAddressFor rr ns) → ∀ other, db.Reaches host other → db.Grounded other) →
-      db.Grounded zone
-
-/-- The zones are such that a lookup always ends and no record misleads it. Nothing here speaks of a server. -/
 structure Database.WellFormed (db : Database) : Prop where
   /-- Only the Internet class is modelled. -/
   internet : ∀ zone ∈ db.zones, zone.CLASS = .IN
@@ -162,14 +165,6 @@ structure Database.WellFormed (db : Database) : Prop where
     ¬ Zone.IsAuthoritativeFor zone rr.NAME → db.HasAddress rr.NAME a
   /-- No chain of aliases returns to a name on it. -/
   noLoop : ∀ a b, Relation.TransGen db.IsAlias a b → ¬ a ≈ b
-  /--
-  No zones need each other's name servers in a circle. A resolver that picks a server without an address each
-  time would otherwise never end, even where another server of the zone works.
-
-  This is ruled out for now and may change: the condition can go if the resolver is made to notice that it is
-  already looking for the address of a name server, which real resolvers do and RFC 1034 does not describe.
-  -/
-  noCircle : ∀ zone ∈ db.zones, db.Grounded zone
 
 /-! ## The hypothesis on the name servers -/
 
@@ -217,11 +212,16 @@ structure Network.Serves (net : Network) (db : Database) : Prop where
 
 /--
 **The top-level statement.** If the zones are well formed and the name servers serve them, then a lookup of the
-addresses of a host ends, whatever the resolver chooses on the way, and it finds exactly the addresses that the
-zones give for the host.
+addresses of a host finds exactly the addresses that the zones give for the host, whatever the resolver chooses
+on the way, provided that the limit on its work is large enough.
+
+"Large enough" is stated as a threshold: there is a number, which depends on the zones, the name servers and the
+host and not on the choices, such that every limit from that number on is enough. The statement does not say what
+the number is. Below it, a lookup may fail, and it never returns a wrong address.
 -/
 theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
-    (choice : Rfc1034.Resolver.Choice) (host : Name) :
-    ∃ found, lookup net choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := sorry
+    (host : Name) :
+    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
+      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := sorry
 
 end DNS

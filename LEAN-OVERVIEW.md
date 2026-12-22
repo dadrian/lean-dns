@@ -8,7 +8,7 @@ transcribed, with what the RFCs require of the records in a zone, and so are the
 resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
 message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
 yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 188 that rests on `sorry`.
+declaration of 190 that rests on `sorry`.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -18,30 +18,33 @@ declaration of 188 that rests on `sorry`.
 
 ```lean
 theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
-    (choice : Rfc1034.Resolver.Choice) (host : Name) :
-    ∃ found, lookup net choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
+    (host : Name) :
+    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
+      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
 ```
 
-If the zones are well formed and the name servers serve them, a lookup of a host's addresses ends, whatever the
-resolver chooses on the way, and it finds exactly the addresses that the zones give for the host. Some name
-servers may be broken: down, silent, failing, or without the zone they are listed for. None gives wrong data.
+If the zones are well formed and the name servers serve them, a lookup of a host's addresses finds exactly the
+addresses that the zones give for the host, whatever the resolver chooses on the way, provided that the limit on
+its work is large enough: there is a number, which does not depend on the choices, from which every limit is
+enough. Some name servers may be broken: down, silent, failing, or without the zone they are listed for. None
+gives wrong data.
 
 - `lookup` is the resolver's algorithm (RFC 1034, 5.3.3) run for the A records and for the AAAA records, against
-  name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). The resolver takes as many steps as
-  it needs, so `lookup` is not computable: a run with a given number of steps is, and `Resolver.result_eq` turns
-  one that ends into the value of `lookup`.
+  name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). The resolver counts its work down
+  from `limit` and fails at zero (RFC 1035, 7.1), so `lookup` always ends and can be run.
 - `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
   algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
   names that it covers (RFC 4592).
 - `Database.WellFormed` is the hypothesis on the zones. Glue may be any subset of a name server's addresses. Zones
-  that need each other's name servers in a circle are ruled out for now, which may change.
+  may need each other's name servers in a circle: a request for the address of a name server starts with a lower
+  counter, so the requests on a circle run out. A loop of aliases is ruled out.
 - `Network.Serves` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
   each zone the resolver can reach at least one that works.
 
 The hypotheses were reasoned by hand from the texts, and that they are enough is not tested. They do not contradict
 each other: [DNS/Example.lean](DNS/Example.lean) proves them of a small database with a wildcard alias and
 incomplete glue, and of a network with a server that is down and one that fails. It also runs the two algorithms
-there, for one host and one way of choosing. The head of [DNS/Host.lean](DNS/Host.lean) lists what the hypotheses
+there, for one host and one way of choosing, and on a second network whose zones need each other's name servers. The head of [DNS/Host.lean](DNS/Host.lean) lists what the hypotheses
 require of the two algorithms, and which choices are provisional. The algorithms are written to meet them, and
 the clause table of RFC 1034 records each place where that goes beyond the text of 4.3.2 and 5.3.3.
 

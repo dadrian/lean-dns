@@ -158,13 +158,6 @@ theorem zone_a : Zone.WellFormed aZone where
   parts := by decide
   glue := fun _ _ cut => absurd cut cut_a
 
-theorem grounded_root : db.Grounded rootZone := .root root_mem (by decide)
-
-theorem grounded_a : db.Grounded aZone := by
-  refine .delegated grounded_root a_mem (by decide) fun ns mem name _ _ none => absurd ?_ none
-  have all : ∀ ns ∈ rootZone.RRs, ns.NAME ≈ aZone.origin → ∃ rr ∈ rootZone.RRs, IsAddressFor rr ns := by decide
-  exact all ns mem name
-
 theorem wellFormed : db.WellFormed where
   internet := by decide
   root := ⟨rootZone, root_mem, by decide⟩
@@ -214,11 +207,6 @@ theorem wellFormed : db.WellFormed where
     obtain ⟨_, _, at_wild | missing⟩ := alias_elim alias
     · exact absurd (Setoid.trans at_wild same) (by decide)
     · exact missing (exists_congr (Setoid.symm same) (by decide))
-  noCircle := by
-    intro zone mem
-    rcases zones_cases mem with rfl | rfl
-    · exact grounded_root
-    · exact grounded_a
 
 /-! ## The network serves it -/
 
@@ -283,16 +271,69 @@ example :
   decide +kernel
 
 /--
-A resolver that always takes the first thing it can do finds the address of `x.a`. It asks the address `2`, where
-nothing is, then the root name server at `1`, and then the name server of `a` at `3`.
+A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 6 on its work.
+It asks the address `2`, where nothing is, then the root name server at `1`, and then the name server of `a` at
+`3`. A limit of 5 is too small.
 
 This is one run for one host, and not a proof of the top-level statement.
 -/
-example : lookup net (fun _ => 0) xA = some [.IPv4 5] := by
-  have A : Resolver.result net.SBELT net.send (fun _ => 0) xA .A = some (.data [wwwRR]) :=
-    Resolver.result_eq 5 (by decide +kernel)
-  have AAAA : Resolver.result net.SBELT net.send (fun _ => 0) xA .AAAA = some (.data []) :=
-    Resolver.result_eq 6 (by decide +kernel)
-  simp [lookup, Resolver.algorithm, A, AAAA, wwwRR, RR.address?]
+example : lookup net 6 (fun _ => 0) xA = some [.IPv4 5] ∧ lookup net 5 (fun _ => 0) xA = none := by
+  decide +kernel
+
+/-! ## Name servers that need each other
+
+```
+.        NS    ns                 a        NS    ns.a           b        NS    ns.b
+ns       A     1                  a        NS    ms.b           b        NS    ms.a
+a        NS    ns.a               ns.a     A     3              ns.b     A     4
+ns.a     A     3    (glue)        ms.a     A     7              ms.b     A     8
+a        NS    ms.b               www.a    A     5
+b        NS    ns.b
+ns.b     A     4    (glue)
+b        NS    ms.a
+```
+
+The root zone has no address for `ms.b`, which is in `b`, nor for `ms.a`, which is in `a`. A resolver that looks
+for the address of `ms.b` comes to the name servers of `b`, where it may look for the address of `ms.a`, which
+brings it back to the name servers of `a`. Each of the two zones also has a name server that works and has glue.
+
+The hypotheses of the top-level statement are not proved of this database. The runs below show what the counter
+of RFC 1035, 7.1, does.
+-/
+
+def b : Name := ⟨[label 0x62], by decide⟩
+def nsB : Name := ⟨[label 0x6E, label 0x62], by decide⟩
+def msA : Name := ⟨[label 0x6D, label 0x61], by decide⟩
+def msB : Name := ⟨[label 0x6D, label 0x62], by decide⟩
+
+def circleRoot : Zone := ⟨Name.root, .IN,
+  [soa Name.root, ⟨Name.root, .IN, 0, .NS ns⟩, ⟨ns, .IN, 0, .A 1⟩,
+   nsRR, glueRR, ⟨a, .IN, 0, .NS msB⟩,
+   ⟨b, .IN, 0, .NS nsB⟩, ⟨nsB, .IN, 0, .A 4⟩, ⟨b, .IN, 0, .NS msA⟩]⟩
+
+def circleA : Zone := ⟨a, .IN, [soa a, nsRR, ⟨a, .IN, 0, .NS msB⟩, glueRR, ⟨msA, .IN, 0, .A 7⟩, wwwRR]⟩
+
+def circleB : Zone := ⟨b, .IN,
+  [soa b, ⟨b, .IN, 0, .NS nsB⟩, ⟨b, .IN, 0, .NS msA⟩, ⟨nsB, .IN, 0, .A 4⟩, ⟨msB, .IN, 0, .A 8⟩]⟩
+
+/-- Name servers at `1`, `3` and `4` hold the three zones. Nothing is at `7` and `8`. -/
+def circle : Network where
+  server address :=
+    if address = .IPv4 1 then some [circleRoot]
+    else if address = .IPv4 3 then some [circleA]
+    else if address = .IPv4 4 then some [circleB]
+    else none
+  fault _ _ := none
+  SBELT := [.IPv4 1]
+
+/--
+A resolver that always takes the second thing it can do, which here is always to look for the address of the name
+server that has none, still finds the address of `www.a`. Each request for an address starts with a lower counter
+than the one that started it, so the requests on the circle run out and fail, and each request that started one
+goes on with the name server that it has an address for. So does a resolver that takes the things in turn.
+-/
+example :
+    lookup circle 12 (fun _ => 1) wwwA = some [.IPv4 5] ∧ lookup circle 12 (fun n => n) wwwA = some [.IPv4 5] := by
+  decide +kernel
 
 end DNS.Example
