@@ -374,14 +374,16 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
       · next host at_index =>
         have server : db.IsServer host := servers host (List.mem_of_getElem? at_index)
         have plain := server.not_alias wf
-        have h1 := ih_request host .A { state with choices := state.choices + 1 } (.inl rfl)
+        split
+        · exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
+        have h1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } (.inl rfl)
           (server.spelled top) inv
         have s1 := (request_safe wf only ids choice counter).1 host .A
-          { state with choices := state.choices + 1 } (.inl rfl) inv.ok
+          { state with choices := state.choices + 1, ranOut := false } (.inl rfl) inv.ok
         have h2 := ih_request host .AAAA _ (.inr rfl) (server.spelled top) h1.1
         have s2 := (request_safe wf only ids choice counter).1 host .AAAA _ (.inr rfl) s1.2
         generalize request net.SBELT net.send ids choice counter host .A
-          { state with choices := state.choices + 1 } = first at h1 s1 h2 s2 ⊢
+          { state with choices := state.choices + 1, ranOut := false } = first at h1 s1 h2 s2 ⊢
         generalize request net.SBELT net.send ids choice counter host .AAAA first.2 = second at h2 s2 ⊢
         obtain ⟨A, found1⟩ := first
         obtain ⟨AAAA, found⟩ := second
@@ -393,7 +395,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           have complete : Complete db found.CACHE.answers host :=
             complete_of_pair s1.1 s2.1 (fun eq => notA eq) (fun eq => notAAAA eq) h2.2.1
               (fun rrs eq => ((h1.2.2 plain).2 rrs eq).2) (fun rrs eq => ((h2.2.2 plain).2 rrs eq).2)
-          refine Kept.of_later (ih_ask SNAME STYPE _ found type spelled h2.1 ?_)
+          refine Kept.of_later (ih_ask SNAME STYPE _ { found with ranOut := state.ranOut || found.ranOut } type spelled h2.1 ?_)
             (fun rr mem => h2.2.1 rr (h1.2.1 rr mem)) (fun _ other half => ?_)
           · intro other mem
             rcases List.mem_append.1 mem with mem | mem
@@ -447,7 +449,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have h := ih_request target STYPE
                 { CACHE := { answers := CACHE.add state.CACHE.answers answers,
                              delegations := state.CACHE.delegations },
-                  choices := state.choices + 1, silent := state.silent } type
+                  choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type
                 (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv'
               exact ⟨h.1, fun x x_mem => h.2.1 x (mem_add.2 (.inl x_mem)), fun plain => absurd ⟨target, full.1⟩ plain⟩
             | bizarre => exact ih_ask _ _ _ _ type spelled inv (rest_servers _)

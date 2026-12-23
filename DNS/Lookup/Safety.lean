@@ -129,7 +129,9 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
       split
       · exact ⟨trivial, ok⟩
       · next host _ =>
-        have h1 := ih_request host .A { state with choices := state.choices + 1 } (.inl rfl) ok
+        split
+        · exact ih_ask _ _ _ _ type ok
+        have h1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } (.inl rfl) ok
         have h2 := ih_request host .AAAA _ (.inr rfl) h1.2
         split <;> first | exact ih_ask _ _ _ _ type ok | exact ih_ask _ _ _ _ type h2.2
       · next address _ =>
@@ -144,7 +146,7 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
           | «alias» target answers =>
             have h' := ih_request target STYPE
               { CACHE := { answers := CACHE.add state.CACHE.answers answers, delegations := state.CACHE.delegations },
-                choices := state.choices + 1, silent := state.silent } type (ok.add h.2)
+                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type (ok.add h.2)
             exact ⟨h'.1.of_alias wf h.1, h'.2⟩
           | bizarre => exact ih_ask _ _ _ _ type ok
 

@@ -42,7 +42,9 @@ private theorem silent_kept (SBELT : List Address) (send : Address → Message �
       split
       · exact mem
       · next host _ =>
-        have h1 := ih_request host .A { state with choices := state.choices + 1 } mem
+        split
+        · exact ih_ask _ _ _ _ mem
+        have h1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } mem
         have h2 := ih_request host .AAAA _ h1
         split <;> exact ih_ask _ _ _ _ h2
       · split
@@ -89,7 +91,10 @@ private theorem run_same (SBELT : List Address) {send other : Address → Messag
       split
       · rfl
       · next host _ =>
-        have mem1 : (address, name, type) ∈ ({ state with choices := state.choices + 1 } : State).silent := mem
+        split
+        · exact ih_ask _ _ _ _ mem
+        have mem1 : (address, name, type) ∈
+            ({ state with choices := state.choices + 1, ranOut := false } : State).silent := mem
         have e1 := ih_request host .A _ mem1
         have k1 := kept.1 host .A _ mem1
         have e2 := ih_request host .AAAA _ k1
@@ -147,5 +152,46 @@ theorem silent_remembered (SBELT : List Address) (send : Address → Message →
         { state with choices := state.choices + 1, silent := (address, SNAME, STYPE) :: state.silent } := by
   rw [ask.eq_2]
   simp [chosen, none]
+
+/--
+3.2: a failure to find the addresses of a name server is remembered. When step 3 chooses a name server and a
+request for its addresses fails, and no counter ran out during the two requests, the resolver goes on with the name
+among those that failed (`State.failed`). A failure after a counter ran out is not remembered: with more work the
+request might not have failed.
+-/
+theorem failed_remembered (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
+    (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {host : Name}
+    (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.server host))
+    (new : host ∉ state.failed) {A AAAA : Result} {found1 found : State}
+    (first : request SBELT send ids choice counter host .A { state with choices := state.choices + 1, ranOut := false } =
+      (A, found1))
+    (second : request SBELT send ids choice counter host .AAAA found1 = (AAAA, found))
+    (failure : A = .failure ∨ AAAA = .failure) (unmarked : found.ranOut = false) :
+    ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
+      ask SBELT send ids choice counter SNAME STYPE
+        { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+        { state with choices := found.choices, silent := found.silent, failed := host :: state.failed } := by
+  rw [ask.eq_2]
+  simp only [chosen, new, ↓reduceIte, first, second, unmarked, Bool.or_false, Bool.false_eq_true]
+  rcases failure with rfl | rfl
+  · rfl
+  · cases A <;> rfl
+
+/--
+3.2: the addresses of a name server are not looked for again after the failure. When step 3 chooses a name server
+that is among those that failed, the resolver drops it and goes on with the other servers: no request for its
+addresses is made, so no query is sent for them. Steps 4a, 4b and 4c forget the failures, since the cache changes
+there, and with other records in the cache a request for the addresses may not fail.
+-/
+theorem failed_notAsked (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
+    (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {host : Name}
+    (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.server host))
+    (known : host ∈ state.failed) :
+    ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
+      ask SBELT send ids choice counter SNAME STYPE
+        { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+        { state with choices := state.choices + 1 } := by
+  rw [ask.eq_2]
+  simp only [chosen, known, ↓reduceIte]
 
 end DNS.RFC.Rfc9520

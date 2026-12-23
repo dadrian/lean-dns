@@ -1,4 +1,5 @@
 import DNS.Lookup.Servers
+import DNS.Lookup.Untainted
 
 /-!
 # A lookup does not fail, for the proof of the lookup theorem
@@ -171,7 +172,9 @@ theorem request_quiet (net : Network) (ids : IDs) (choice : Choice) (counter : N
       split
       · exact quiet
       · next host _ =>
-        have h1 := ih_request host .A { state with choices := state.choices + 1 } quiet
+        split
+        · exact ih_ask _ _ _ _ quiet
+        have h1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } quiet
         have h2 := ih_request host .AAAA _ h1
         split <;> exact ih_ask _ _ _ _ h2
       · next address _ =>
@@ -193,6 +196,25 @@ theorem request_quiet (net : Network) (ids : IDs) (choice : Choice) (counter : N
 
 /-! ## A request does not fail -/
 
+/-! ## The name servers whose addresses the resolver failed to find -/
+
+/--
+What the resolver remembers of failed requests for the addresses of name servers is honest, below a level: none of
+those name servers has its way within a lower level `n`, if the cache has the invariant and no name with some
+addresses and not all in it is within a level lower than `n`. A request for such a name server would not fail.
+-/
+def Honest (net : Network) (db : Database) (top : Name) (level : Nat) (state : State) : Prop :=
+  ∀ host ∈ state.failed, ∀ n, n < level → db.IsServer host → net.WayWithin db n host → Inv db top state.CACHE →
+    ¬ Cond net db n state.CACHE.answers
+
+theorem Honest.mono {net : Network} {db : Database} {top : Name} {level lower : Nat} {state : State}
+    (h : Honest net db top level state) (le : lower ≤ level) : Honest net db top lower state :=
+  fun host mem n lt => h host mem n (Nat.lt_of_lt_of_le lt le)
+
+theorem Honest.nil {net : Network} {db : Database} {top : Name} {level : Nat} {state : State}
+    (h : state.failed = []) : Honest net db top level state :=
+  fun host mem => by rw [h] at mem; cases mem
+
 /--
 A limit is enough at a level: with it, no request for the addresses of a name server whose way is within the
 level fails, from a cache with the invariant in which no name with some addresses and not all is within a lower
@@ -201,8 +223,129 @@ level.
 def Sure (net : Network) (db : Database) (top : Name) (level enough : Nat) : Prop :=
   ∀ counter (ids : IDs) (choice : Choice) host STYPE (state : State), STYPE = .A ∨ STYPE = .AAAA → db.IsServer host →
     net.WayWithin db level host → Inv db top state.CACHE → Quiet net state.silent →
-    Cond net db level state.CACHE.answers →
+    Honest net db top level state → Cond net db level state.CACHE.answers →
     enough ≤ counter → (request net.SBELT net.send ids choice counter host STYPE state).1 ≠ .failure
+
+/--
+A name server for which the two requests for its addresses failed, with no counter run out, does not have its way
+within a lower level: there the requests would not fail with a counter that is large enough, and without the mark
+they do the same with every larger counter.
+-/
+theorem failed_entry {db : Database} {net : Network} (wf : db.WellFormed)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name) {level before : Nat}
+    (prev : ∀ k, k < level → Sure net db top k before) (ids : IDs) (choice : Choice) (counter : Nat) (host : Name)
+    (state : State) (quiet : Quiet net state.silent) (honest : Honest net db top level state)
+    (honest1 : Honest net db top level (request net.SBELT net.send ids choice counter host .A state).2)
+    (unmarked : (request net.SBELT net.send ids choice counter host .AAAA
+      (request net.SBELT net.send ids choice counter host .A state).2).2.ranOut = false)
+    (failed : (request net.SBELT net.send ids choice counter host .A state).1 = .failure ∨
+      (request net.SBELT net.send ids choice counter host .AAAA
+        (request net.SBELT net.send ids choice counter host .A state).2).1 = .failure) :
+    ∀ n, n < level → db.IsServer host → net.WayWithin db n host → Inv db top state.CACHE →
+      ¬ Cond net db n state.CACHE.answers := by
+  intro n lt server way inv cond
+  have unmarkedA := unmarked_of_request net.SBELT net.send ids choice unmarked
+  have eqA := untainted_request net.SBELT net.send ids choice unmarkedA before
+  have eqB := untainted_request net.SBELT net.send ids choice unmarked before
+  obtain ⟨least, way_least, minimal⟩ := exists_least (p := fun k => net.WayWithin db k host) way
+  have least_le : least ≤ n := Nat.le_of_not_lt fun gt => minimal n gt way
+  have plain := server.not_alias wf
+  have liveA := prev n lt (counter + before) ids choice host .A state (.inl rfl) server way inv quiet
+    (honest.mono (Nat.le_of_lt lt)) cond (Nat.le_add_left _ _)
+  rw [eqA] at liveA
+  have h1 := (request_keeps wf only top ids choice counter).1 host .A state (.inl rfl) (server.spelled top) inv
+  have condB : Cond net db least
+      (request net.SBELT net.send ids choice counter host .A state).2.CACHE.answers := by
+    intro other half k k_lt
+    rcases (h1.2.2 plain).1 other half with old | eq
+    · exact cond other old k (by omega)
+    · exact fun way_other => minimal k k_lt (way_other.congr eq)
+  have liveB := prev least (by omega) (counter + before) ids choice host .AAAA _ (.inr rfl) server way_least h1.1
+    ((request_quiet net ids choice counter).1 host .A state quiet) (honest1.mono (by omega)) condB
+    (Nat.le_add_left _ _)
+  rw [eqB] at liveB
+  rcases failed with failed | failed
+  · exact liveA failed
+  · exact liveB failed
+
+/-- A request keeps what it remembers of failed requests honest. -/
+theorem request_honest {db : Database} {net : Network} (wf : db.WellFormed)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name) {level before : Nat}
+    (prev : ∀ k, k < level → Sure net db top k before) (ids : IDs) (choice : Choice) (counter : Nat) :
+    (∀ SNAME STYPE state, Quiet net state.silent → Honest net db top level state →
+      Honest net db top level (request net.SBELT net.send ids choice counter SNAME STYPE state).2) ∧
+    (∀ SNAME STYPE SLIST state, Quiet net state.silent → Honest net db top level state →
+      Honest net db top level (ask net.SBELT net.send ids choice counter SNAME STYPE SLIST state).2) := by
+  induction counter with
+  | zero =>
+    constructor
+    · intro SNAME STYPE state _ honest
+      rw [request.eq_1]
+      exact honest
+    · intro SNAME STYPE SLIST state _ honest
+      rw [ask.eq_1]
+      exact honest
+  | succ counter ih =>
+    obtain ⟨ih_request, ih_ask⟩ := ih
+    constructor
+    · intro SNAME STYPE state quiet honest
+      rw [request.eq_2]
+      dsimp only
+      split
+      · exact honest
+      · split
+        · exact ih_request _ _ _ quiet honest
+        · exact ih_ask _ _ _ _ quiet honest
+    · intro SNAME STYPE SLIST state quiet honest
+      rw [ask.eq_2]
+      dsimp only
+      split
+      · exact honest
+      · next host _ =>
+        split
+        · exact ih_ask _ _ _ _ quiet honest
+        have q1 := (request_quiet net ids choice counter).1 host .A
+          { state with choices := state.choices + 1, ranOut := false } quiet
+        have q2 := (request_quiet net ids choice counter).1 host .AAAA _ q1
+        have hon1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } quiet honest
+        have hon2 := ih_request host .AAAA _ q1 hon1
+        have entry := failed_entry wf only top prev ids choice counter host
+          { state with choices := state.choices + 1, ranOut := false } quiet honest hon1
+        generalize request net.SBELT net.send ids choice counter host .A _ = first at q1 q2 hon1 hon2 entry ⊢
+        generalize request net.SBELT net.send ids choice counter host .AAAA first.2 = second at q2 hon2 entry ⊢
+        obtain ⟨A, s1⟩ := first
+        obtain ⟨AAAA, found⟩ := second
+        dsimp only at q2 hon2 entry ⊢
+        have fail_case : (A = .failure ∨ AAAA = .failure) →
+            ∀ h ∈ (if found.ranOut then state.failed else host :: state.failed), ∀ n, n < level → db.IsServer h →
+              net.WayWithin db n h → Inv db top state.CACHE → ¬ Cond net db n state.CACHE.answers := by
+          intro failed h mem
+          split at mem
+          · exact honest h mem
+          · next unmarked =>
+            rcases List.mem_cons.1 mem with rfl | mem
+            · exact entry (by simpa using unmarked) failed
+            · exact honest h mem
+        cases A <;> cases AAAA <;> first
+          | exact ih_ask _ _ _ _ q2 (fail_case (.inl rfl))
+          | exact ih_ask _ _ _ _ q2 (fail_case (.inr rfl))
+          | exact ih_ask _ _ _ _ q2 hon2
+      · next address _ =>
+        split
+        · next silent =>
+          refine ih_ask _ _ _ _ (List.forall_mem_cons.2 ⟨?_, quiet⟩) honest
+          split at silent
+          · next asked =>
+            obtain ⟨entry, mem, same⟩ := List.any_eq_true.1 asked
+            exact (of_decide_eq_true same).1 ▸ quiet entry mem
+          · exact not_works_of_unanswered silent
+        · next response sent =>
+          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          cases analysis with
+          | answer result answers => exact Honest.nil rfl
+          | delegation rrs => exact ih_ask _ _ _ _ quiet (Honest.nil rfl)
+          | «alias» target answers => exact ih_request _ _ _ quiet (Honest.nil rfl)
+          | bizarre => exact ih_ask _ _ _ _ quiet honest
 
 /--
 **A request does not fail**, at a level, if a limit `before` is enough at the lower levels and the counter has
@@ -215,13 +358,13 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
     (closed : ∀ a b, names a → db.IsAlias a b → names b) (ways : ∀ a, names a → net.WayWithin db level a)
     (ids : IDs) (choice : Choice) (counter : Nat) :
     (∀ SNAME STYPE state depth, STYPE = .A ∨ STYPE = .AAAA → names SNAME → SNAME ∈ db.spellings top →
-      Inv db top state.CACHE → Quiet net state.silent → Cond net db level state.CACHE.answers →
-      AliasDepth db SNAME depth →
+      Inv db top state.CACHE → Quiet net state.silent → Honest net db top level state →
+      Cond net db level state.CACHE.answers → AliasDepth db SNAME depth →
       before + (depth + 1) * net.perAlias db top ≤ counter →
       (request net.SBELT net.send ids choice counter SNAME STYPE state).1 ≠ .failure) ∧
     (∀ SNAME STYPE SLIST state depth, STYPE = .A ∨ STYPE = .AAAA → names SNAME → SNAME ∈ db.spellings top →
-      Inv db top state.CACHE → Quiet net state.silent → Cond net db level state.CACHE.answers →
-      AliasDepth db SNAME depth →
+      Inv db top state.CACHE → Quiet net state.silent → Honest net db top level state →
+      Cond net db level state.CACHE.answers → AliasDepth db SNAME depth →
       Good net db level SNAME SLIST →
       before + depth * net.perAlias db top + slack SNAME SLIST.count * net.perCount db top +
         weight (db.resultBound top) SLIST.entries + 1 ≤ counter →
@@ -235,15 +378,15 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
   induction counter with
   | zero =>
     constructor
-    · intro SNAME STYPE state depth _ _ _ _ _ _ _ enough
+    · intro SNAME STYPE state depth _ _ _ _ _ _ _ _ enough
       have := succ_mul depth
       omega
-    · intro SNAME STYPE SLIST state depth _ _ _ _ _ _ _ _ enough
+    · intro SNAME STYPE SLIST state depth _ _ _ _ _ _ _ _ _ enough
       omega
   | succ counter ih =>
     obtain ⟨ih_request, ih_ask⟩ := ih
     constructor
-    · intro SNAME STYPE state depth type named spelled inv quiet cond has_depth enough
+    · intro SNAME STYPE state depth type named spelled inv quiet honest cond has_depth enough
       have split_depth := succ_mul depth
       rw [request.eq_2]
       dsimp only
@@ -258,10 +401,10 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
           | @step _ depth all =>
             have := succ_mul (depth + 1)
             exact ih_request target STYPE state depth type (closed _ _ named isAlias)
-              (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv quiet cond
+              (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv quiet honest cond
               (all _ isAlias) (by omega)
         · have good := bestServers_good wf inv cond (ways SNAME named)
-          refine ih_ask SNAME STYPE _ state depth type named spelled inv quiet cond has_depth good ?_
+          refine ih_ask SNAME STYPE _ state depth type named spelled inv quiet honest cond has_depth good ?_
           have := bestServers_weight inv net SNAME
           have := good.1
           have := Database.length_le_depth spelled
@@ -270,7 +413,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             omega
           have := Nat.mul_le_mul_right Q this
           omega
-    · intro SNAME STYPE SLIST state depth type named spelled inv quiet cond has_depth good enough
+    · intro SNAME STYPE SLIST state depth type named spelled inv quiet honest cond has_depth good enough
       obtain ⟨count_lo, count_hi, servers, zone, zone_mem, sub, count_zone, good⟩ := good
       have rest_servers : ∀ index host, .server host ∈ SLIST.entries.eraseIdx index → db.IsServer host :=
         fun index host mem => servers host (List.mem_of_mem_eraseIdx mem)
@@ -287,56 +430,90 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
         have server : db.IsServer host := servers host (List.mem_of_getElem? at_index)
         have plain := server.not_alias wf
         have weight_eq := weight_erase (bound := db.resultBound top) at_index
-        have keeps := request_keeps wf only top ids choice counter
-        have safe := request_safe wf only ids choice counter
-        have h1 := keeps.1 host .A { state with choices := state.choices + 1 } (.inl rfl)
-          (server.spelled top) inv
-        have s1 := safe.1 host .A { state with choices := state.choices + 1 } (.inl rfl) inv.ok
-        have h2 := keeps.1 host .AAAA _ (.inr rfl) (server.spelled top) h1.1
-        have s2 := safe.1 host .AAAA _ (.inr rfl) s1.2
-        have must : ∀ n, n < level → net.WayWithin db n host →
-            (request net.SBELT net.send ids choice counter host .A
-              { state with choices := state.choices + 1 }).1 ≠ .failure ∧
-            (request net.SBELT net.send ids choice counter host .AAAA
-              (request net.SBELT net.send ids choice counter host .A
-                { state with choices := state.choices + 1 }).2).1 ≠ .failure := by
-          intro n lt way_host
-          obtain ⟨least, way_least, minimal⟩ := exists_least (p := fun k => net.WayWithin db k host) way_host
-          have least_le : least ≤ n := Nat.le_of_not_lt fun gt => minimal n gt way_host
-          refine ⟨prev n lt counter ids choice host .A _ (.inl rfl) server way_host inv quiet
-              (fun other half k k_lt => cond other half k (by omega)) (by omega),
-            prev least (by omega) counter ids choice host .AAAA _ (.inr rfl) server way_least h1.1 ((request_quiet net ids choice counter).1 host .A _ quiet)
-              (fun other half k k_lt => ?_) (by omega)⟩
-          rcases (h1.2.2 plain).1 other half with old | eq
-          · exact cond other old k (by omega)
-          · exact fun way_other => minimal k k_lt (way_other.congr eq)
-        have q2 := (request_quiet net ids choice counter).1 host .AAAA _
-          ((request_quiet net ids choice counter).1 host .A { state with choices := state.choices + 1 } quiet)
-        generalize request net.SBELT net.send ids choice counter host .A
-          { state with choices := state.choices + 1 } = first at h1 s1 h2 s2 must q2 ⊢
-        generalize request net.SBELT net.send ids choice counter host .AAAA first.2 = second at h2 s2 must q2 ⊢
-        obtain ⟨A, found1⟩ := first
-        obtain ⟨AAAA, found⟩ := second
-        dsimp only at h1 s1 h2 s2 must q2 ⊢
-        have fail_case : (A = .failure ∨ AAAA = .failure) → ∀ choices silent, Quiet net silent →
+        -- The server is dropped: it is not the one that the request needs.
+        have drop_case : (∀ n, n < level → net.WayWithin db n host → False) → ∀ choices silent failed ranOut,
+            Quiet net silent →
+            Honest net db top level { CACHE := state.CACHE, choices, silent, failed, ranOut } →
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
                 entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-              { CACHE := state.CACHE, choices := choices, silent := silent }).1 ≠ .failure := by
-          intro failed choices silent quiet'
-          refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' cond has_depth
+              { CACHE := state.CACHE, choices, silent, failed, ranOut }).1 ≠ .failure := by
+          intro not_needed choices silent failed ranOut quiet' honest'
+          refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' honest' cond has_depth
             ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, ?_⟩ ?_
           · rcases good with ⟨a, mem, works⟩ | ⟨host', a, n, lt, mem, offers, works, way_host⟩
             · exact .inl ⟨a, mem_eraseIdx_of_ne at_index mem nofun, works⟩
             · refine .inr ⟨host', a, n, lt, mem_eraseIdx_of_ne at_index mem fun eq => ?_, offers, works, way_host⟩
               cases eq
-              obtain ⟨okA, okAAAA⟩ := must n lt way_host
-              rcases failed with failed | failed
-              · exact okA failed
-              · exact okAAAA failed
+              exact not_needed n lt way_host
           · simp only [weight] at weight_eq
             dsimp only
             omega
+        split
+        · next known =>
+          exact drop_case (fun n lt way => honest host known n lt server way inv
+            fun other half k k_lt => cond other half k (by omega)) _ _ _ _ quiet honest
+        have keeps := request_keeps wf only top ids choice counter
+        have safe := request_safe wf only ids choice counter
+        have h1 := keeps.1 host .A { state with choices := state.choices + 1, ranOut := false } (.inl rfl)
+          (server.spelled top) inv
+        have s1 := safe.1 host .A { state with choices := state.choices + 1, ranOut := false } (.inl rfl) inv.ok
+        have h2 := keeps.1 host .AAAA _ (.inr rfl) (server.spelled top) h1.1
+        have s2 := safe.1 host .AAAA _ (.inr rfl) s1.2
+        have must : ∀ n, n < level → net.WayWithin db n host →
+            (request net.SBELT net.send ids choice counter host .A
+              { state with choices := state.choices + 1, ranOut := false }).1 ≠ .failure ∧
+            (request net.SBELT net.send ids choice counter host .AAAA
+              (request net.SBELT net.send ids choice counter host .A
+                { state with choices := state.choices + 1, ranOut := false }).2).1 ≠ .failure := by
+          intro n lt way_host
+          obtain ⟨least, way_least, minimal⟩ := exists_least (p := fun k => net.WayWithin db k host) way_host
+          have least_le : least ≤ n := Nat.le_of_not_lt fun gt => minimal n gt way_host
+          refine ⟨prev n lt counter ids choice host .A _ (.inl rfl) server way_host inv quiet
+              (honest.mono (Nat.le_of_lt lt))
+              (fun other half k k_lt => cond other half k (by omega)) (by omega),
+            prev least (by omega) counter ids choice host .AAAA _ (.inr rfl) server way_least h1.1 ((request_quiet net ids choice counter).1 host .A _ quiet)
+              (((request_honest wf only top prev ids choice counter).1 host .A
+                { state with choices := state.choices + 1, ranOut := false } quiet honest).mono
+                (Nat.le_of_lt (Nat.lt_of_le_of_lt least_le lt)))
+              (fun other half k k_lt => ?_) (by omega)⟩
+          rcases (h1.2.2 plain).1 other half with old | eq
+          · exact cond other old k (by omega)
+          · exact fun way_other => minimal k k_lt (way_other.congr eq)
+        have hon1 := (request_honest wf only top prev ids choice counter).1 host .A
+          { state with choices := state.choices + 1, ranOut := false } quiet honest
+        have hon2 := (request_honest wf only top prev ids choice counter).1 host .AAAA _
+          ((request_quiet net ids choice counter).1 host .A
+            { state with choices := state.choices + 1, ranOut := false } quiet) hon1
+        have entry := failed_entry wf only top prev ids choice counter host
+          { state with choices := state.choices + 1, ranOut := false } quiet honest hon1
+        have q2 := (request_quiet net ids choice counter).1 host .AAAA _
+          ((request_quiet net ids choice counter).1 host .A { state with choices := state.choices + 1, ranOut := false } quiet)
+        generalize request net.SBELT net.send ids choice counter host .A
+          { state with choices := state.choices + 1, ranOut := false } = first at h1 s1 h2 s2 must q2 hon1 hon2 entry ⊢
+        generalize request net.SBELT net.send ids choice counter host .AAAA first.2 = second at h2 s2 must q2 hon2 entry ⊢
+        obtain ⟨A, found1⟩ := first
+        obtain ⟨AAAA, found⟩ := second
+        dsimp only at h1 s1 h2 s2 must q2 hon2 entry ⊢
+        have fail_case : (A = .failure ∨ AAAA = .failure) →
+            (ask net.SBELT net.send ids choice counter SNAME STYPE
+              { count := SLIST.count
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+              { CACHE := state.CACHE, choices := found.choices, silent := found.silent,
+                failed := if found.ranOut then state.failed else host :: state.failed,
+                ranOut := state.ranOut || found.ranOut }).1 ≠ .failure := by
+          intro failed
+          refine drop_case (fun n lt way => ?_) _ _ _ _ q2 fun h mem => ?_
+          · obtain ⟨okA, okAAAA⟩ := must n lt way
+            rcases failed with failed | failed
+            · exact okA failed
+            · exact okAAAA failed
+          · split at mem
+            · exact honest h mem
+            · next unmarked =>
+              rcases List.mem_cons.1 mem with rfl | mem
+              · exact entry (by simpa using unmarked) failed
+              · exact honest h mem
         have ok_case : A ≠ .failure → AAAA ≠ .failure → ∀ ra rb : List RR,
             (∀ rrs, A = .data rrs → ra = rrs) → ((∀ rrs, A ≠ .data rrs) → ra = []) →
             (∀ rrs, AAAA = .data rrs → rb = rrs) → ((∀ rrs, AAAA ≠ .data rrs) → rb = []) →
@@ -344,7 +521,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
               { count := SLIST.count
                 entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) ++
                   ((ra ++ rb).filterMap RR.address?).map .address }
-              found).1 ≠ .failure := by
+              { found with ranOut := state.ranOut || found.ranOut }).1 ≠ .failure := by
           intro notA notAAAA ra rb ra_data ra_none rb_data rb_none
           have complete := complete_of_pair s1.1 s2.1 notA notAAAA h2.2.1
             (fun rrs eq => ((h1.2.2 plain).2 rrs eq).2) (fun rrs eq => ((h2.2.2 plain).2 rrs eq).2)
@@ -390,7 +567,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
                 exact List.mem_filterMap.2 ⟨rr, List.mem_append_right _ (rb_data rrs rfl ▸ mem), address⟩
               | nameError => exact absurd has (s2.1 _)
               | failure => exact absurd rfl notAAAA
-          refine ih_ask SNAME STYPE _ found depth type named spelled h2.1 q2 cond' has_depth
+          refine ih_ask SNAME STYPE _ { found with ranOut := state.ranOut || found.ranOut } depth type named spelled
+            h2.1 q2 hon2 cond' has_depth
             ⟨count_lo, count_hi, ?_, zone, zone_mem, sub, count_zone, ?_⟩ ?_
           · intro other mem
             rcases List.mem_append.1 mem with mem | mem
@@ -411,8 +589,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             rw [List.length_append] at this
             omega
         cases A <;> cases AAAA <;> first
-          | exact fail_case (.inl rfl) _ _ q2
-          | exact fail_case (.inr rfl) _ _ q2
+          | exact fail_case (.inl rfl)
+          | exact fail_case (.inr rfl)
           | exact ok_case nofun nofun _ _ (fun _ h => by cases h <;> rfl)
               (fun h => by first | rfl | exact absurd rfl (h _)) (fun _ h => by cases h <;> rfl)
               (fun h => by first | rfl | exact absurd rfl (h _))
@@ -422,9 +600,10 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
                 entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-              { CACHE := state.CACHE, choices := state.choices + 1, silent := silent }).1 ≠ .failure := by
+              { CACHE := state.CACHE, choices := state.choices + 1, silent := silent, failed := state.failed,
+                ranOut := state.ranOut }).1 ≠ .failure := by
           intro not_works silent quiet'
-          refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' cond has_depth
+          refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' honest cond has_depth
             ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, ?_⟩ ?_
           · rcases good with ⟨a, mem, works⟩ | ⟨host', a, n, lt, mem, rest⟩
             · exact .inl ⟨a, mem_eraseIdx_of_ne at_index mem (fun eq => by cases eq; exact not_works works), works⟩
@@ -462,7 +641,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
                   ((wf.zone _ (held z z_mem)).CLASS ns ns_mem).trans (wf.internet _ (held z z_mem))⟩,
                   ns_type, ns_at⟩ below
               have good' := bestServers_good wf inv' cond (ways SNAME named)
-              refine ih_ask SNAME STYPE _ _ depth type named spelled inv' quiet cond has_depth good' ?_
+              refine ih_ask SNAME STYPE _ _ depth type named spelled inv' quiet (Honest.nil rfl) cond has_depth good' ?_
               have := good'.2.1
               have := bestServers_weight inv' net SNAME
               have lower : slack SNAME (bestServers net.SBELT
@@ -488,7 +667,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
                 have := succ_mul (depth + 1)
                 -- Step 4c caches CNAME records alone (RFC 2181, 5.4.1), so no name gets a part of its addresses.
                 refine ih_request target STYPE _ depth type (closed _ _ named full.1)
-                  (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' quiet (fun other half => ?_)
+                  (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' quiet (Honest.nil rfl) (fun other half => ?_)
                   has_depth' (by omega)
                 rcases half.of_add with old | ⟨x, x_mem, -, x_address⟩
                 · exact cond other old
@@ -515,16 +694,16 @@ theorem sure_exists {db : Database} {net : Network} (wf : db.WellFormed)
   | level + 1 => by
     obtain ⟨before, prev⟩ := sure_exists wf only top level
     refine ⟨before + ((db.records.filterMap CNAME?).length + 1) * net.perAlias db top, fun k lt => ?_⟩
-    intro counter ids choice host STYPE state type server way inv quiet cond enough
+    intro counter ids choice host STYPE state type server way inv quiet honest cond enough
     by_cases eq : k = level
     · subst eq
       refine (request_live wf only top prev (· = host) (fun a b named isAlias => ?_) (fun a named => ?_) ids choice
-        counter).1 host STYPE state _ type rfl (server.spelled top) inv quiet cond (wf.aliasDepth host) enough
+        counter).1 host STYPE state _ type rfl (server.spelled top) inv quiet honest cond (wf.aliasDepth host) enough
       · subst named
         exact absurd ⟨b, isAlias⟩ (server.not_alias wf)
       · subst named
         exact way
-    · exact prev k (by omega) counter ids choice host STYPE state type server way inv quiet cond (by omega)
+    · exact prev k (by omega) counter ids choice host STYPE state type server way inv quiet honest cond (by omega)
 
 /--
 **Liveness.** If the zones are well formed and the name servers serve them as far as a lookup of the name needs,
@@ -545,7 +724,7 @@ theorem algorithm_live {db : Database} {net : Network} (wf : db.WellFormed) {hos
     (fun a b named isAlias zone needs => named zone (.alias isAlias needs))
     (fun a named zone reaches => all zone reaches.mem (named zone (.way reaches))) ids choice limit).1 host STYPE {} _
     type (fun _ needs => needs)
-    List.mem_cons_self (Inv.empty db host) (fun _ mem => absurd mem List.not_mem_nil) (fun other half => by
+    List.mem_cons_self (Inv.empty db host) (fun _ mem => absurd mem List.not_mem_nil) (Honest.nil rfl) (fun other half => by
       obtain ⟨⟨_, mem, -⟩, -⟩ := half
       cases mem) (wf.aliasDepth host) enough
   unfold Resolver.algorithm Resolver.result

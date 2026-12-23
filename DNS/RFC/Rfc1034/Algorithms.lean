@@ -228,6 +228,13 @@ structure State where
   address again during the request (RFC 9520, 3.1).
   -/
   silent : List (Address × Name × TYPE) := []
+  /--
+  The name servers for which the requests for their addresses failed (RFC 9520, 3.2), since the cache last
+  changed: with other records in the cache such a request may not fail.
+  -/
+  failed : List Name := []
+  /-- The counter of a request ran out, so a failure since then may be for lack of work and is not remembered. -/
+  ranOut : Bool := false
 
 /-- 5.3.3: what a request returns to the client. -/
 inductive Result where
@@ -342,7 +349,7 @@ request ends with a temporary failure.
 def request (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs)
     (choice : Choice) :
     (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → State → Result × State
-  | 0, _, _, state => (.failure, state)
+  | 0, _, _, state => (.failure, { state with ranOut := true })
   | counter + 1, SNAME, STYPE, state =>
     let here := state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME
     -- 1. See if the answer is in local information.
@@ -360,7 +367,7 @@ def request (SBELT : List Address) (send : Address → Message → Option Messag
 def ask (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs)
     (choice : Choice) :
     (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → SLIST → State → Result × State
-  | 0, _, _, _, state => (.failure, state)
+  | 0, _, _, _, state => (.failure, { state with ranOut := true })
   | counter + 1, SNAME, STYPE, SLIST, state =>
     let index := choice state.choices % SLIST.entries.length
     let rest := { SLIST with entries := SLIST.entries.eraseIdx index }
@@ -371,22 +378,29 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
     -- 2. The addresses of a name server are not available: look for them, and go on with the other servers.
     -- The two requests for them start with a lower counter than this one had (RFC 1035, 7.1).
     | some (.server host) =>
-      let (A, found) := request SBELT send ids choice counter host .A next
+      -- The requests for the addresses of the server failed before, with this cache: it is dropped without
+      -- another try (RFC 9520, 3.2).
+      if host ∈ state.failed then ask SBELT send ids choice counter SNAME STYPE rest next
+      else
+      let (A, found) := request SBELT send ids choice counter host .A { next with ranOut := false }
       let (AAAA, found) := request SBELT send ids choice counter host .AAAA found
       match A, AAAA with
       -- A request for the addresses failed. The server is dropped, and so is what the two requests cached:
       -- addresses of one type alone could hide the address at which the server works. The addresses that gave
-      -- no response are kept.
+      -- no response are kept. The failure is remembered, unless a counter ran out during the two requests.
       | .failure, _ | _, .failure =>
         ask SBELT send ids choice counter SNAME STYPE rest
-          { next with choices := found.choices, silent := found.silent }
+          { next with choices := found.choices, silent := found.silent,
+                      failed := if found.ranOut then next.failed else host :: next.failed,
+                      ranOut := next.ranOut || found.ranOut }
       | A, AAAA =>
         let records : Result → List RR
           | .data rrs => rrs
           | _ => []
         let addresses := (records A ++ records AAAA).filterMap RR.address?
         ask SBELT send ids choice counter SNAME STYPE
-          { rest with entries := rest.entries ++ addresses.map .address } found
+          { rest with entries := rest.entries ++ addresses.map .address }
+          { found with ranOut := next.ranOut || found.ranOut }
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
       let query := query SNAME STYPE (ids state.choices)
@@ -402,18 +416,18 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
       -- 4. Analyze the response.
       | some response =>
         match analyze SNAME STYPE SLIST.count query response with
-        -- 4a. Cache the data and return it to the client.
+        -- 4a. Cache the data and return it to the client. The cache changes, so the failures are forgotten.
         | .answer result answers =>
-          (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers })
+          (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers, failed := [] })
         -- 4b. Cache the delegation information, and go to step 2.
         | .delegation rrs =>
-          let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs }
+          let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs, failed := [] }
           ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
         -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1. Nothing is cached for the
         -- canonical name (RFC 2181, 5.4.1), so step 1 finds at most CNAME records for it, and step 2 asks.
         | .alias target answers =>
           request SBELT send ids choice counter target STYPE
-            { next with CACHE.answers := CACHE.add next.CACHE.answers answers }
+            { next with CACHE.answers := CACHE.add next.CACHE.answers answers, failed := [] }
         -- 4d. Delete the address from SLIST and go back to step 3.
         | .bizarre => ask SBELT send ids choice counter SNAME STYPE rest next
 

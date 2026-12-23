@@ -61,9 +61,11 @@ private theorem run_bounded (SBELT : List Address) (send : Address → Message �
       split
       · simp only; omega
       · rename_i host _
-        have first := ih_request host .A { state with choices := state.choices + 1 }
+        split
+        · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
+        have first := ih_request host .A { state with choices := state.choices + 1, ranOut := false }
         have second := ih_request host .AAAA
-          (request SBELT send ids choice counter host .A { state with choices := state.choices + 1 }).2
+          (request SBELT send ids choice counter host .A { state with choices := state.choices + 1, ranOut := false }).2
         simp only at first
         split <;> refine Nat.le_trans (ih_ask _ _ _ _) ?_ <;> (try simp only) <;> omega
       · split
