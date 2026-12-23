@@ -133,7 +133,8 @@ theorem Database.WellFormed.aliasDepth {db : Database} (wf : db.WellFormed) (nam
 
 /--
 The answer section that steps 2 to 4 build: nothing, or the records of a type among those that steps 3a and 3c
-take in a zone, or a CNAME record among them, alone or followed by the answer section for its target.
+take in a zone, or a CNAME record among them, alone or followed by the answer section for its target, or by
+its beginning if the aliases form a loop.
 -/
 theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME : Name) :
     (search zones QTYPE .IN aliases QNAME).Answer = [] ∨
@@ -141,8 +142,8 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME 
       ((search zones QTYPE .IN aliases QNAME).Answer = data.filter (·.TYPE = QTYPE) ∨
         ∃ rr ∈ data, rr.TYPE = .CNAME ∧ ((search zones QTYPE .IN aliases QNAME).Answer = [rr] ∨
           ∃ less target, aliases = less + 1 ∧ CNAME? rr = some target ∧
-            (search zones QTYPE .IN aliases QNAME).Answer =
-              rr :: (search zones QTYPE .IN less target).Answer)) := by
+            ∃ kept, kept <+: (search zones QTYPE .IN less target).Answer ∧
+              (search zones QTYPE .IN aliases QNAME).Answer = rr :: kept)) := by
   generalize result_eq : search zones QTYPE .IN aliases QNAME = result
   unfold search at result_eq
   split at result_eq
@@ -170,8 +171,11 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME 
           refine .inr ⟨rr, (found found_eq).1, (found found_eq).2, ?_⟩
           split at result_eq
           · next target cname =>
-            subst result_eq
-            exact .inr ⟨less, target, rfl, cname, rfl⟩
+            split at result_eq
+            · subst result_eq
+              exact .inr ⟨less, target, rfl, cname, _, List.takeWhile_prefix _, rfl⟩
+            · subst result_eq
+              exact .inr ⟨less, target, rfl, cname, _, List.prefix_refl _, rfl⟩
           · subst result_eq
             exact .inl rfl
         · next rr found_eq =>
@@ -231,11 +235,12 @@ theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME 
       have := dataFor_length data_eq
       have := length_le_flatMap mem
       omega
-    · rcases h with one | ⟨less, target, eq, -, more⟩
+    · rcases h with one | ⟨less, target, eq, -, kept, pre, more⟩
       · rw [one, List.length_singleton]; omega
       · obtain rfl : less = aliases := by omega
         rw [more]
         have := ih target
+        have := pre.length_le
         simp only [List.length_cons]
         omega
 

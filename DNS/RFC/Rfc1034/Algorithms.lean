@@ -47,13 +47,23 @@ def nearestZone (zones : List Zone) (QCLASS : CLASS) (QNAME : Name) : Option Zon
   (ancestors QNAME).findSome? fun name => zones.find? fun zone => zone.CLASS = QCLASS ∧ zone.origin ≈ name
 
 /--
+4.3.2: address records without those that repeat an earlier one: a record with the name and address of an earlier
+record is left out, whatever its TTL. A name server may hold the same glue in two zones, and a response has a
+record only once (RFC 2181, 5.5).
+-/
+def once : List RR → List RR
+  | [] => []
+  | rr :: rest => rr :: (once rest).filter fun other => ¬ (other.NAME ≈ rr.NAME ∧ other.address? = rr.address?)
+
+/--
 4.3.2: the addresses that are available for a name server, for the additional section (steps 3b and 6): those in
-the authoritative data of a zone that the name server holds or, if there are none, the glue.
+the authoritative data of a zone that the name server holds or, if there are none, the glue. Each address is there
+once (RFC 2181, 5.5), with the TTL of the first zone that has it.
 -/
 def addresses (zones : List Zone) (QCLASS : CLASS) (host : Name) : List RR :=
   let held (zone : Zone) := zone.RRs.filter fun rr => zone.CLASS = QCLASS ∧ rr.NAME ≈ host ∧ rr.address?.isSome
   let authoritative := zones.flatMap fun zone => if Zone.IsAuthoritativeFor zone host then held zone else []
-  if authoritative.isEmpty then zones.flatMap held else authoritative
+  once (if authoritative.isEmpty then zones.flatMap held else authoritative)
 
 /--
 4.3.2: the SOA record of the zone, for the authority section of a response which says that the name does not
@@ -82,6 +92,9 @@ for records only at the source of synthesis, and it follows a CNAME record there
 The name error of part c is set for the name at which the search ends, also when CNAME records led to it: the
 RCODE of the response is that of the last round (RFC 6604, 3, and the example of RFC 2308, 2.1). The text of step
 3c sets it only if the name is the original QNAME.
+
+The text has no end for a loop of aliases. Here the search stops where the CNAME records come back to a name that
+it has been at, and the answer has each record of the loop once (RFC 2181, 5.5).
 -/
 def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (QNAME : Name) : Found :=
   -- 2.
@@ -114,8 +127,12 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
           match CNAME? alias with
           | some target =>
             let rest := search zones QTYPE QCLASS aliases target
+            -- A loop of aliases: the rest comes back to this name. The answer ends before the first record that
+            -- is at this name again, so each CNAME record of the loop is there once (RFC 2181, 5.5).
+            if rest.Answer.any fun rr => rr.NAME ≈ alias.NAME then
+              { authoritative := true, Answer := alias :: rest.Answer.takeWhile fun rr => ¬ rr.NAME ≈ alias.NAME }
             -- The RCODE is that of the last round (RFC 6604, 3), so a name error of the rest stays.
-            { rest with authoritative := true, Answer := alias :: rest.Answer }
+            else { rest with authoritative := true, Answer := alias :: rest.Answer }
           | none => { authoritative := true, Answer := [alias] }
         | some alias, 0 => { authoritative := true, Answer := [alias] }
         -- 3a., 3c. Otherwise, copy all RRs which match QTYPE.
@@ -137,7 +154,7 @@ def algorithm (zones : List Zone) (query : Message) : Message :=
     { Header := { header with RCODE := .NotImplemented }, Question := question,
       Answer := [], Authority := [], Additional := [] }
   else
-    -- The name server follows at most as many CNAME records as it holds. More would be a loop.
+    -- The name server follows at most as many CNAME records as it holds. The search stops at a loop before that.
     let aliases := (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)
     let found := search zones question.QTYPE question.QCLASS aliases question.QNAME
     -- 6. The addresses of the name servers that the answer section names.

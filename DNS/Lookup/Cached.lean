@@ -107,7 +107,7 @@ theorem search_universe {db : Database} {zones : List Zone} (held : ∀ zone ∈
   | succ aliases ih =>
     intro QNAME spelled rr mem
     rcases search_answer zones QTYPE (aliases + 1) QNAME with
-      empty | ⟨zone, zone_mem, data, data_eq, plain | ⟨r, r_mem, type, one | ⟨less, target, eq, cname, more⟩⟩⟩
+      empty | ⟨zone, zone_mem, data, data_eq, plain | ⟨r, r_mem, type, one | ⟨less, target, eq, cname, kept, pre, more⟩⟩⟩
     · rw [empty] at mem
       cases mem
     · rw [plain] at mem
@@ -121,7 +121,7 @@ theorem search_universe {db : Database} {zones : List Zone} (held : ∀ zone ∈
       rw [more] at mem
       rcases List.mem_cons.1 mem with rfl | mem
       · exact ⟨first, .inr type⟩
-      · exact ih target (Database.cname_spelled first cname) rr mem
+      · exact ih target (Database.cname_spelled first cname) rr (pre.subset mem)
 
 /-! ## The answer for a name that is no alias -/
 
@@ -144,7 +144,7 @@ theorem search_plain {db : Database} (wf : db.WellFormed) {zones : List Zone}
   · exact absurd ⟨target, isAlias⟩ plain
   · refine ⟨?_, fun rr mem => (data.1 rr mem).1⟩
     rcases search_answer zones QTYPE aliases QNAME with
-      empty | ⟨zone', zone_mem, found, found_eq, all | ⟨r, r_mem, cname, one | ⟨less, target, eq, -, more⟩⟩⟩
+      empty | ⟨zone', zone_mem, found, found_eq, all | ⟨r, r_mem, cname, one | ⟨less, target, eq, -, kept, -, more⟩⟩⟩
     · rw [empty]
       exact Nat.zero_le _
     · rw [all]

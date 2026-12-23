@@ -210,6 +210,37 @@ inductive Chain (db : Database) (type : TYPE) : Name → List RR → Prop
       db.IsAlias name target →
       Chain db type target rest → Chain db type name (rr :: rest)
 
+theorem takeWhile_all {α} {p : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, p a = true) → l.takeWhile p = l
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.takeWhile_cons, h a List.mem_cons_self]
+    exact congrArg _ (takeWhile_all fun b mem => h b (List.mem_cons_of_mem _ mem))
+
+/-- An answer section for a name stays one when it is cut before the first record at some name. -/
+theorem Chain.takeWhile {db : Database} {type : TYPE} {name : Name} {rrs : List RR} (chain : Chain db type name rrs)
+    (at_name : Name) : Chain db type name (rrs.takeWhile fun rr => ¬ rr.NAME ≈ at_name) := by
+  induction chain with
+  | nil => exact .nil
+  | @data name zone rrs authority plain data =>
+    by_cases here : name ≈ at_name
+    · cases rrs with
+      | nil => exact .nil
+      | cons head rest =>
+        have : head.NAME ≈ at_name := Setoid.trans (data.1 head List.mem_cons_self).1 here
+        simp only [List.takeWhile_cons, this, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+        exact .nil
+    · have all : rrs.takeWhile (fun rr => ¬ rr.NAME ≈ at_name) = rrs :=
+        takeWhile_all fun rr mem =>
+          decide_eq_true fun h => here (Setoid.trans (Setoid.symm (data.1 rr mem).1) h)
+      rw [all]
+      exact .data authority plain data
+  | @alias name rr target rest at_rr cls cname isAlias _ ih =>
+    by_cases here : rr.NAME ≈ at_name
+    · simp only [List.takeWhile_cons, here, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact .nil
+    · simp only [List.takeWhile_cons, here, not_false_eq_true, decide_true, ↓reduceIte]
+      exact .alias at_rr cls cname isAlias ih
+
 theorem no_gives_of_dataFor_none {zone : Zone} {QNAME : Name} (sub : IsSubdomain QNAME zone.origin)
     (h : dataFor zone QNAME = none) (rr0 : RR) : ¬ Zone.Gives zone QNAME rr0 := by
   intro gives
@@ -345,25 +376,92 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
             simp only [cname]
             have ih' := ih target
             dsimp only at ih'
-            refine .inr (.inr (.inl ⟨trivial, fun error => ⟨target, isAlias, ?_⟩,
-              rr, target, _, rfl, name, cls, cname, isAlias, ?_⟩))
-            · replace error : (search zones QTYPE .IN aliases target).nameError = true := error
-              rcases ih' with ⟨-, no, -⟩ | ⟨-, -, -, zone', authority', nothing⟩ | ⟨-, missing, -⟩ | ⟨-, no, -⟩
-              · rw [no] at error; cases error
-              · exact .here authority' nothing
-              · obtain ⟨target', isAlias', missing'⟩ := missing error
-                exact .alias isAlias' missing'
-              · rw [no] at error; cases error
-            rcases ih' with ⟨-, -, e⟩ | ⟨-, -, e, -⟩ |
-              ⟨-, -, rr', target', rest, e, name', cls', cname', isAlias', chain⟩ |
-              ⟨-, -, zone', authority', none', data'⟩
-            · rw [e]; exact .nil
-            · rw [e]; exact .nil
-            · rw [e]; exact .alias name' cls' cname' isAlias' chain
-            · exact .data authority' none' data'
+            have chain : Chain db QTYPE target (search zones QTYPE .IN aliases target).Answer := by
+              rcases ih' with ⟨-, -, e⟩ | ⟨-, -, e, -⟩ |
+                ⟨-, -, rr', target', rest, e, name', cls', cname', isAlias', chain⟩ |
+                ⟨-, -, zone', authority', none', data'⟩
+              · rw [e]; exact .nil
+              · rw [e]; exact .nil
+              · rw [e]; exact .alias name' cls' cname' isAlias' chain
+              · exact .data authority' none' data'
+            split
+            · exact .inr (.inr (.inl ⟨rfl, nofun, rr, target, _, rfl, name, cls, cname, isAlias,
+                chain.takeWhile rr.NAME⟩))
+            refine .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ?_⟩,
+              rr, target, _, rfl, name, cls, cname, isAlias, chain⟩))
+            replace error : (search zones QTYPE .IN aliases target).nameError = true := error
+            rcases ih' with ⟨-, no, -⟩ | ⟨-, -, -, zone', authority', nothing⟩ | ⟨-, missing, -⟩ | ⟨-, no, -⟩
+            · rw [no] at error; cases error
+            · exact .here authority' nothing
+            · obtain ⟨target', isAlias', missing'⟩ := missing error
+              exact .alias isAlias' missing'
+            · rw [no] at error; cases error
           | none =>
             have copied := dataAt_of_find_none sub data_eq found QTYPE
             exact .inr (.inr (.inr ⟨rfl, rfl, zone, authority, copied.1, copied.2⟩))
     · exact .inl ⟨rfl, rfl, rfl⟩
+
+theorem of_mem_takeWhile {α} {p : α → Bool} {w : α} : ∀ {l : List α}, w ∈ l.takeWhile p → p w = true
+  | [], mem => by cases mem
+  | a :: l, mem => by
+    rw [List.takeWhile_cons] at mem
+    cases pa : p a with
+    | false => simp [pa] at mem
+    | true =>
+      simp only [pa, ↓reduceIte] at mem
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact pa
+      · exact of_mem_takeWhile mem
+
+/--
+No record of an answer section is at the name of a CNAME record before it: the search stops where a loop of
+aliases comes back to a name.
+-/
+theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .CNAME) (QCLASS : CLASS)
+    (aliases : Nat) (QNAME : Name) :
+    (search zones QTYPE QCLASS aliases QNAME).Answer.Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
+  have plain (data : List RR) :
+      (data.filter (·.TYPE = QTYPE)).Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
+    refine List.Pairwise.imp_of_mem (R := fun _ _ => True) ?_ (List.pairwise_of_forall fun _ _ => trivial)
+    intro a b a_mem _ _ is_cname
+    exact absurd ((of_decide_eq_true (List.mem_filter.1 a_mem).2).symm.trans is_cname) type
+  induction aliases generalizing QNAME with
+  | zero =>
+    unfold search
+    split
+    · split
+      · exact .nil
+      · generalize ite (Zone.Exists _ QNAME) _ _ = data
+        cases data with
+        | none => exact .nil
+        | some data =>
+          simp only [type, ↓reduceIte]
+          cases data.find? (·.TYPE = .CNAME) with
+          | some rr => exact List.pairwise_singleton _ _
+          | none => exact plain data
+    · exact .nil
+  | succ aliases ih =>
+    unfold search
+    split
+    · split
+      · exact .nil
+      · generalize ite (Zone.Exists _ QNAME) _ _ = data
+        cases data with
+        | none => exact .nil
+        | some data =>
+          simp only [type, ↓reduceIte]
+          cases data.find? (·.TYPE = .CNAME) with
+          | some rr =>
+            dsimp only
+            split
+            · split
+              · exact .cons (fun b mem _ => of_decide_eq_true
+                    (of_mem_takeWhile (p := fun x : RR => decide (¬ x.NAME ≈ rr.NAME)) mem))
+                  ((ih _).sublist (List.takeWhile_sublist _))
+              · next never =>
+                exact .cons (fun b mem _ h => never (List.any_eq_true.2 ⟨b, mem, decide_eq_true h⟩)) (ih _)
+            · exact List.pairwise_singleton _ _
+          | none => exact plain data
+    · exact .nil
 
 end DNS

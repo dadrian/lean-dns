@@ -177,8 +177,9 @@ theorem Inv.delegation {db : Database} (wf : db.WellFormed) {top : Name} {cache 
           offers.2 other (held other other_mem) ⟨rr, rr_held.1, at_name, address⟩
         have x_held : x ∈ heldBy .IN server other := mem_heldBy.2 ⟨x_mem, rr_held.2.1,
           Setoid.trans x_at (Setoid.trans (Setoid.symm at_name) rr_held.2.2.1), by rw [x_address]; rfl⟩
-        exact ⟨x, mem_add.2 (.inr ((members x).2 (.inr ⟨ns, ns_mem, ns_type, ns_at, server, nsdname,
-          whole x x_held⟩))), x_at, x_address⟩
+        obtain ⟨kept, kept_mem, kept_at, kept_address⟩ := whole x x_held
+        exact ⟨kept, mem_add.2 (.inr ((members kept).2 (.inr ⟨ns, ns_mem, ns_type, ns_at, server, nsdname,
+          kept_mem⟩))), Setoid.trans kept_at x_at, kept_address.trans x_address⟩
 
 /-! ## The name servers that the cache gives -/
 
