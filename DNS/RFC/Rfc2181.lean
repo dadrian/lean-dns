@@ -33,6 +33,66 @@ theorem RRSet_congr (rrs : List RR) {a b : Name} (h : a ≈ b) (CLASS : CLASS) (
 def NoDuplicates (rrs : List RR) : Prop :=
   rrs.Pairwise fun a b => ¬ (a.NAME ≈ b.NAME ∧ a.CLASS = b.CLASS ∧ a.TYPE = b.TYPE ∧ SameData a.RDATA b.RDATA)
 
+instance {c d : CLASS} (a : RDATA c) (b : RDATA d) : Decidable (SameData a b) := by
+  cases a <;> cases b <;> unfold SameData <;> infer_instance
+
+/--
+5: the records without the duplicates. Of the records with label, class, type and data all equal, the first is
+kept, with its TTL. A resolver gives its client these when a response repeats a record, which 5.5 forbids the
+sender to do.
+-/
+def distinct : List RR → List RR
+  | [] => []
+  | rr :: rest => rr :: (distinct rest).filter fun other =>
+      ¬ (rr.NAME ≈ other.NAME ∧ rr.CLASS = other.CLASS ∧ rr.TYPE = other.TYPE ∧ SameData rr.RDATA other.RDATA)
+
+/-- 5: every record that is left was there. -/
+theorem mem_of_mem_distinct {rrs : List RR} {rr : RR} (mem : rr ∈ distinct rrs) : rr ∈ rrs := by
+  induction rrs with
+  | nil => exact mem
+  | cons head rest ih =>
+    rcases List.mem_cons.1 mem with eq | mem
+    · exact eq ▸ List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih (List.mem_filter.1 mem).1)
+
+/-- 5: every record is left, or one before it with the same label, class, type and data. -/
+theorem exists_mem_distinct {rrs : List RR} {rr : RR} (mem : rr ∈ rrs) :
+    ∃ kept ∈ distinct rrs, kept = rr ∨
+      (kept.NAME ≈ rr.NAME ∧ kept.CLASS = rr.CLASS ∧ kept.TYPE = rr.TYPE ∧ SameData kept.RDATA rr.RDATA) := by
+  induction rrs with
+  | nil => cases mem
+  | cons head rest ih =>
+    rcases List.mem_cons.1 mem with eq | mem
+    · exact ⟨head, List.mem_cons_self, .inl eq.symm⟩
+    · obtain ⟨kept, kept_mem, same⟩ := ih mem
+      by_cases dup : head.NAME ≈ kept.NAME ∧ head.CLASS = kept.CLASS ∧ head.TYPE = kept.TYPE ∧
+          SameData head.RDATA kept.RDATA
+      · rcases same with rfl | same
+        · exact ⟨head, List.mem_cons_self, .inr dup⟩
+        · refine ⟨head, List.mem_cons_self, .inr ⟨Setoid.trans dup.1 same.1, dup.2.1.trans same.2.1,
+            dup.2.2.1.trans same.2.2.1, ?_⟩⟩
+          obtain ⟨_, c1, _, d1⟩ := head
+          obtain ⟨_, c2, _, d2⟩ := kept
+          obtain ⟨_, c3, _, d3⟩ := rr
+          have h1 := dup.2.2.2
+          have h2 := same.2.2.2
+          cases d1 <;> cases d2 <;> simp only [SameData] at h1 <;> cases d3 <;> simp only [SameData] at h2 ⊢
+          all_goals first
+            | exact h1.trans h2
+            | exact Setoid.trans h1 h2
+            | exact ⟨Setoid.trans h1.1 h2.1, Setoid.trans h1.2.1 h2.2.1, h1.2.2.1.trans h2.2.2.1,
+                h1.2.2.2.1.trans h2.2.2.2.1, h1.2.2.2.2.1.trans h2.2.2.2.2.1,
+                h1.2.2.2.2.2.1.trans h2.2.2.2.2.2.1, h1.2.2.2.2.2.2.trans h2.2.2.2.2.2.2⟩
+      · exact ⟨kept, List.mem_cons_of_mem _ (List.mem_filter.2 ⟨kept_mem, decide_eq_true dup⟩), same⟩
+
+/-- 5: no record is left twice. -/
+theorem distinct_noDuplicates (rrs : List RR) : NoDuplicates (distinct rrs) := by
+  induction rrs with
+  | nil => exact .nil
+  | cons head rest ih =>
+    refine List.pairwise_cons.2 ⟨fun other mem => of_decide_eq_true (List.mem_filter.1 mem).2, ?_⟩
+    exact ih.sublist List.filter_sublist
+
 /-- 5.2: the TTLs of all the records in an RRSet are the same. -/
 def SameTTL (rrs : List RR) : Prop :=
   ∀ a ∈ rrs, ∀ b ∈ RRSet rrs a.NAME a.CLASS a.TYPE, a.TTL = b.TTL

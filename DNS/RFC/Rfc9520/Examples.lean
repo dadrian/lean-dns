@@ -2,10 +2,11 @@ import DNS.RFC.Rfc1034.Algorithms
 import DNS.Text
 
 /-!
-# RFC 9520: a query that is sent too often
+# RFC 9520: a zone whose name servers give no response
 
 This file is part of the module of RFC 9520, and its clauses are in the same table. The example is ours. It shows that
-the resolver of RFC 1034, 5.3.3, breaks 3.1: it sends the same query to one address four times.
+the resolver of RFC 1034, 5.3.3, sends a query once to an address that is in SLIST four times (3.1), and that it
+then sends no query for another name in the zone (3.3).
 -/
 namespace DNS.RFC.Rfc9520.Examples
 open Rfc1034
@@ -45,6 +46,22 @@ sent: answering any of the next three, which a resolver that asked each entry of
 -/
 theorem sent_once :
     request [] = .failure ∧ request [1] = .data [www] ∧ ∀ ID ∈ [2, 3, 4], request [ID] = .failure := by
+  decide +kernel
+
+/-- 3.3: the state after a request for the address of `www.example.`, to which the server of `example.` is silent. -/
+def afterFailure : Resolver.State :=
+  (Resolver.request [rootServer] (send []) (BitVec.ofNat 16) (fun _ => 0) 10 www.NAME .A {}).2
+
+/--
+3.3: the resolver remembers the zone `example.`, whose name servers all gave no response, and a request for another
+name in the zone then fails with no query: no choice is made, so nothing is sent to the root server either.
+-/
+theorem dead_once :
+    afterFailure.dead = [name "example."] ∧
+      (Resolver.request [rootServer] (send []) (BitVec.ofNat 16) (fun _ => 0) 10 (name "mail.example.") .A
+        afterFailure).1 = .failure ∧
+      (Resolver.request [rootServer] (send []) (BitVec.ofNat 16) (fun _ => 0) 10 (name "mail.example.") .A
+        afterFailure).2.choices = afterFailure.choices := by
   decide +kernel
 
 end DNS.RFC.Rfc9520.Examples

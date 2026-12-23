@@ -235,6 +235,16 @@ structure State where
   failed : List Name := []
   /-- The counter of a request ran out, so a failure since then may be for lack of work and is not remembered. -/
   ranOut : Bool := false
+  /--
+  The zones whose name servers were all tried without a useful response (RFC 9520, 3.3): a request for a name in
+  such a zone fails without a query, also to the servers of the parent zone.
+  -/
+  dead : List Name := []
+  /--
+  The zone of the name servers in SLIST, while the resolver knows that it tries every one of them: it is `none`
+  once a name server was dropped because its addresses were not found, or if SLIST may lack an address.
+  -/
+  cut : Option Name := none
 
 /-- 5.3.3: what a request returns to the client. -/
 inductive Result where
@@ -266,6 +276,25 @@ def bestServers (SBELT : List Address) (cache : CACHE) (SNAME : Name) : SLIST :=
         let addresses := (known.filter fun (rr : RR) => rr.NAME ≈ host).filterMap RR.address?
         if addresses.isEmpty then [.server host] else addresses.map .address }
   | none => { count := -1, entries := SBELT.map .address }
+
+/--
+5.3.3, with RFC 9520, 3.3: the zone whose name servers step 2 gives for SNAME, if SLIST is sure to have every
+address at which the resolver could reach them. This is so if, for each name server, the cache has addresses that
+came with the delegation, or has no address at all, so that SLIST has the name. Addresses that are in the cache
+only as the answer to a request may be those of one type alone. There is no such zone for the servers of SBELT.
+-/
+def wholeZone (cache : CACHE) (SNAME : Name) : Option Name :=
+  let known := (cache.answers ++ cache.delegations).filter (·.CLASS = .IN)
+  let found := (ancestors SNAME).findSome? fun zone =>
+    let NS := known.filter fun rr => rr.TYPE = .NS ∧ rr.NAME ≈ zone
+    if NS.isEmpty then none else some (zone, NS)
+  match found with
+  | some (zone, NS) =>
+    if (NS.filterMap NSDNAME?).all fun (host : Name) =>
+        ((known.filter fun (rr : RR) => rr.NAME ≈ host).filterMap RR.address?).isEmpty ∨
+          cache.delegations.any fun rr => rr.NAME ≈ host ∧ rr.address?.isSome
+    then some zone else none
+  | none => none
 
 /-- 5.3.3: what step 4 makes of a response. -/
 inductive Analysis where
@@ -359,7 +388,12 @@ def request (SBELT : List Address) (send : Address → Message → Option Messag
       -- 1. A CNAME that an earlier response showed (4c): change SNAME to the canonical name.
       | some target => request SBELT send ids choice counter target STYPE state
       -- 2. Find the best servers to ask.
-      | none => ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+      | none =>
+        -- The servers of a zone that SNAME is in were all tried without a useful response: the request fails
+        -- without a query to them or to the servers of a parent zone (RFC 9520, 3.3).
+        if state.dead.any fun zone => IsSubdomain SNAME zone then (.failure, state)
+        else ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME)
+          { state with cut := wholeZone state.CACHE SNAME }
 
 /--
 5.3.3: the algorithm from step 3, with the servers of SLIST. `counter` limits the work, as in `request`.
@@ -373,14 +407,18 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
     let rest := { SLIST with entries := SLIST.entries.eraseIdx index }
     let next := { state with choices := state.choices + 1 }
     match SLIST.entries[index]? with
-    -- 3. No server is left to ask: the request fails.
-    | none => (.failure, state)
+    -- 3. No server is left to ask: the request fails. If every server of the zone was tried, the zone is
+    -- remembered (RFC 9520, 3.3).
+    | none =>
+      (.failure, { state with dead := match state.cut with
+                                      | some zone => zone :: state.dead
+                                      | none => state.dead })
     -- 2. The addresses of a name server are not available: look for them, and go on with the other servers.
     -- The two requests for them start with a lower counter than this one had (RFC 1035, 7.1).
     | some (.server host) =>
       -- The requests for the addresses of the server failed before, with this cache: it is dropped without
       -- another try (RFC 9520, 3.2).
-      if host ∈ state.failed then ask SBELT send ids choice counter SNAME STYPE rest next
+      if host ∈ state.failed then ask SBELT send ids choice counter SNAME STYPE rest { next with cut := none }
       else
       let (A, found) := request SBELT send ids choice counter host .A { next with ranOut := false }
       let (AAAA, found) := request SBELT send ids choice counter host .AAAA found
@@ -392,7 +430,8 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         ask SBELT send ids choice counter SNAME STYPE rest
           { next with choices := found.choices, silent := found.silent,
                       failed := if found.ranOut then next.failed else host :: next.failed,
-                      ranOut := next.ranOut || found.ranOut }
+                      ranOut := next.ranOut || found.ranOut,
+                      dead := found.dead, cut := none }
       | A, AAAA =>
         let records : Result → List RR
           | .data rrs => rrs
@@ -400,7 +439,7 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         let addresses := (records A ++ records AAAA).filterMap RR.address?
         ask SBELT send ids choice counter SNAME STYPE
           { rest with entries := rest.entries ++ addresses.map .address }
-          { found with ranOut := next.ranOut || found.ranOut }
+          { found with ranOut := next.ranOut || found.ranOut, cut := next.cut }
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
       let query := query SNAME STYPE (ids state.choices)
@@ -422,7 +461,8 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         -- 4b. Cache the delegation information, and go to step 2.
         | .delegation rrs =>
           let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs, failed := [] }
-          ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+          ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME)
+            { state with cut := wholeZone state.CACHE SNAME }
         -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1. Nothing is cached for the
         -- canonical name (RFC 2181, 5.4.1), so step 1 finds at most CNAME records for it, and step 2 asks.
         | .alias target answers =>
@@ -453,7 +493,8 @@ def algorithm (SBELT : List Address) (send : Address → Message → Option Mess
     (choice : Choice)
     (SNAME : Name) (STYPE : TYPE) : Option (List RR) :=
   match result SBELT send limit ids choice SNAME STYPE with
-  | .data rrs => some rrs
+  -- A record that the servers gave twice is given to the client once (RFC 2181, 5.5).
+  | .data rrs => some (Rfc2181.distinct rrs)
   | .nameError => some []
   | .failure => none
 

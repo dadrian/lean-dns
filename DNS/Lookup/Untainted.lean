@@ -41,7 +41,9 @@ theorem ranOut_mono (counter : Nat) :
       · exact marked
       · split
         · exact ih_request _ _ _ marked
-        · exact ih_ask _ _ _ _ marked
+        · split
+          · exact marked
+          · exact ih_ask _ _ _ _ marked
     · intro SNAME STYPE SLIST state marked
       rw [ask.eq_2]
       dsimp only
@@ -106,7 +108,11 @@ theorem untainted_step (counter : Nat) :
         · next target found =>
           exact ih_request _ _ _ h
         · next none =>
-          exact ih_ask _ _ _ _ h
+          split at h
+          · next dead => rw [ite_pos' dead, ite_pos' dead]
+          · next alive =>
+            rw [ite_neg' alive, ite_neg' alive]
+            exact ih_ask _ _ _ _ h
     · intro SNAME STYPE SLIST state h
       rw [ask.eq_2] at h
       conv => lhs; rw [ask.eq_2]

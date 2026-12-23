@@ -122,7 +122,9 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
         · next target found =>
           have h := ih_request target STYPE state type ok
           exact ⟨h.1.of_alias wf (cache_alias ok found), h.2⟩
-        · exact ih_ask _ _ _ _ type ok
+        · split
+          · exact ⟨trivial, ok⟩
+          · exact ih_ask _ _ _ _ type ok
     · intro SNAME STYPE SLIST state type ok
       rw [ask.eq_2]
       dsimp only
@@ -146,7 +148,8 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
           | «alias» target answers =>
             have h' := ih_request target STYPE
               { CACHE := { answers := CACHE.add state.CACHE.answers answers, delegations := state.CACHE.delegations },
-                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type (ok.add h.2)
+                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut,
+                dead := state.dead, cut := state.cut } type (ok.add h.2)
             exact ⟨h'.1.of_alias wf h.1, h'.2⟩
           | bizarre => exact ih_ask _ _ _ _ type ok
 
@@ -163,7 +166,15 @@ theorem algorithm_sound {db : Database} {net : Network} (wf : db.WellFormed)
   cases result with
   | data found =>
     cases h
-    exact safe a
+    refine Iff.trans ⟨fun ⟨rr, mem, address⟩ => ⟨rr, Rfc2181.mem_of_mem_distinct mem, address⟩, ?_⟩ (safe a)
+    rintro ⟨rr, mem, address⟩
+    obtain ⟨kept, kept_mem, same⟩ := Rfc2181.exists_mem_distinct mem
+    refine ⟨kept, kept_mem, ?_⟩
+    rcases same with rfl | ⟨-, -, -, same⟩
+    · exact address
+    · obtain ⟨_, c1, _, d1⟩ := kept
+      obtain ⟨_, c2, _, d2⟩ := rr
+      cases d1 <;> cases d2 <;> simp_all [RR.address?, Rfc2181.SameData]
   | nameError =>
     cases h
     exact ⟨fun ⟨_, mem, _⟩ => absurd mem List.not_mem_nil, fun ⟨has, _⟩ => absurd has (safe a)⟩
