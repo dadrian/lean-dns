@@ -1,0 +1,48 @@
+import DNS.RFC.Rfc1034.Algorithms
+import DNS.Text
+
+/-!
+# RFC 9520: a query that is sent too often
+
+This file is part of the module of RFC 9520, and its clauses are in the same table. The example is ours. It shows that
+the resolver of RFC 1034, 5.3.3, breaks 3.1: it sends the same query to one address four times.
+-/
+namespace DNS.RFC.Rfc9520.Examples
+open Rfc1034
+
+/-- 3.1: the address of a root server that works. -/
+def rootServer : Address := .IPv4 0xC0000201
+
+/-- 3.1: the one address of the four name servers of the zone `example.` -/
+def unresponsive : BitVec 32 := 0xC0000202
+
+/-- 3.1: the delegation of `example.` to four names, which all have the same address. -/
+def delegation : List RR :=
+  [name "ns1.example.", name "ns2.example.", name "ns3.example.", name "ns4.example."].flatMap fun host =>
+    [⟨name "example.", .IN, 86400, .NS host⟩, ⟨host, .IN, 86400, .A unresponsive⟩]
+
+/-- 3.1: the address record that the resolver looks for. -/
+def www : RR := ⟨name "www.example.", .IN, 86400, .A 0xC0000250⟩
+
+/--
+3.1: the root server works, and the server of `example.` responds only to the queries whose ID is in `answered`. The
+ID of a query is the number of the choice by which it was sent, so each ID is that of one query.
+-/
+def send (answered : List (BitVec 16)) (address : Address) (query : Message) : Option Message :=
+  if address = rootServer then some (NameServer.algorithm [⟨Name.root, .IN, delegation⟩] query)
+  else if address = .IPv4 unresponsive ∧ query.Header.ID ∈ answered then
+    some (NameServer.algorithm [⟨name "example.", .IN, www :: delegation⟩] query)
+  else none
+
+/-- 3.1: what a request for the address of `www.example.` returns. -/
+def request (answered : List (BitVec 16)) : Resolver.Result :=
+  Resolver.result [rootServer] (send answered) 10 (fun _ => 0) www.NAME .A
+
+/--
+3.1: the resolver sends the query to the address four times, where the text allows three. The request fails if no
+query to it is answered, and succeeds if any single one of four is, so all four are sent.
+-/
+theorem sent_fourTimes : request [] = .failure ∧ ∀ ID ∈ [1, 2, 3, 4], request [ID] = .data [www] := by
+  decide +kernel
+
+end DNS.RFC.Rfc9520.Examples

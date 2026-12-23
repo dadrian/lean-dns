@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 507 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 549 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -70,15 +70,17 @@ DNS/
     Rfc1034/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
-      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181, Rfc2308,
-                      Rfc4592, Rfc6604 and Rfc9471
+      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181,
+                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767 and Rfc9471
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
-                      (Examples.lean in Rfc4592 and Rfc9471 is the same for those texts)
+                      (Examples.lean in Rfc4592, Rfc4697 and Rfc9471 is the same for those texts, and in
+                      Rfc9520 it is an example of ours)
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
                       clauses of other RFCs that amend it or that it amends
-    Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc6604.lean,
-    Rfc8020.lean, Rfc9471.lean, each with its folder
+    Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3425.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean,
+    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc8020.lean, Rfc8767.lean, Rfc9471.lean, Rfc9499.lean, Rfc9520.lean,
+    Rfc9619.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
   Audit.lean          lists the declarations, and which of them rest on sorry
@@ -159,6 +161,27 @@ on them would be a reason not to write them down. A link to a clause that does n
 
 What the check cannot see is an amendment that is in neither table, when the later RFC has another link to the same
 RFC or does not name it at its head. Nor can it tell whether a theorem says what its clause says. Both need a reader.
+
+## RFCs that are left out
+
+The RFC Editor lists, for each RFC, those that update it and those that it updates. In December 2026 the following
+are on the lists of the RFCs here, and are not transcribed. An RFC that comes into the scope moves from this table
+to `DNS/RFC`.
+
+| RFCs | Reason |
+|---|---|
+| 2065, 2535, 3658, 4033, 4034, 4035 | DNSSEC is outside the scope. |
+| 2672, and 6672, which replaces it | DNAME records are outside the scope. An alias here is a CNAME record. |
+| 1101, 1183, 1348, 1876 | They define or use types of records outside the scope. |
+| 8482 | It is about the QTYPE `*`, which a `Question` does not have. |
+| 1982, 1995, 1996, 5936 | Zone transfers are outside the scope, and nothing compares serial numbers. |
+| 2136, 2137 | Zones do not change in the model. |
+| 5966, 7766, 9210 | They are about TCP. The network of the model carries whole messages. |
+| 2845, 8490 | TSIG and stateful operations need records or OPCODEs outside the scope. |
+| 2673 | It defines binary labels, which RFC 6891 makes obsolete. |
+| 5890 | Internationalized names are the concern of applications. A label here is any octets. |
+| 8499 | RFC 9499 replaces it. |
+| 822, 952, 1349, 5321 | They concern the parts of RFC 1123 that are not about the DNS. |
 
 ## Checking
 

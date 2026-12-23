@@ -1,0 +1,32 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	guidance		
+2.1	elsewhere		RFC 1034, 5.3.3, for the resolver. Stub resolvers and attackers are not modelled.
+2.2	guidance		
+3	defined	Matches	The conditions 1 and 2, on the question and the ID. The conditions 3 and 4 are about addresses and ports, as in 9.1.
+4	guidance		
+4.1	guidance		
+4.2	elsewhere		9.1: Matches.
+4.3	elsewhere		9.1: Matches.
+4.4	omitted		Nothing forges a response in the model: a query has the response of the address that it was sent to (Network.send in DNS/Host.lean).
+4.5	omitted		Ports are not modelled.
+4.6	guidance		
+5	guidance		
+6	elsewhere		RFC 1034, 5.3.3. Resolver.analyze takes an answer only at SNAME, and a delegation only for a domain that SNAME is in and that is below the domain whose servers were asked. The address records that come with a delegation are taken for every name server that it names, also for one outside the domain of the server that responds. That is harmless here, since servers are honest, and is less careful than the simple way that the text gives.
+7	guidance		
+7.1	guidance		
+7.2	guidance		
+8	guidance		
+8.1	guidance		
+9	guidance		
+9.1	defined	Matches discardMismatches	discardMismatches is ours: it states the requirement on the whole of a request.
+9.1	required	mismatch_bizarre mismatch_invalid	For the ID, name, class and type. The names are compared octet by octet, so a server has to copy the case of the letters: RFC 1034, 4.3.2, does. Nothing forges a response in the model: a query has the response of the address that it was sent to (Network.send in DNS/Host.lean). So there is nothing to compare for the source and destination addresses, and ports are not modelled.		Rfc1034:5.3.3 Rfc2181:5.4.1
+9.2	not met		A resolver must use an unpredictable ID. Resolver.query, of RFC 1034, 5.3.3, uses the number of the choice, which counts up from zero. It makes no difference to what is proved, since nothing forges a response.
+9.2	omitted		Source ports and several addresses of a resolver are not modelled.
+9.2.1	guidance		
+9.3	omitted		Optional, and there is no TCP in the model.
+10	guidance		
+11	guidance		
+12	guidance		
+12.1	guidance		
+12.2	guidance		

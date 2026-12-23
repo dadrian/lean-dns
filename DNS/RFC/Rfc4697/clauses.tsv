@@ -1,0 +1,34 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+1.1	guidance		
+1.2	guidance		
+2	guidance		
+2.1	guidance		
+2.1.1	required	NS_notQueried	Shown for every zone, whether its servers respond or not. The theorem leaves out a request that itself asks for NS records.	Rfc9520:3.3	
+2.2	guidance		
+2.2.1	omitted		To remember lame servers is recommended and not required. The resolver of RFC 1034, 5.3.3, does not remember a failure from one step of a request to the next, or from one request to another: see RFC 9520, 3.2. Resolver.analyze takes nothing from a lame server, and the address is deleted from SLIST.
+2.3	defined	Examples.ns Examples.v4 Examples.zone Examples.root Examples.fooNS Examples.comNS Examples.testNS Examples.held Examples.send	The zones around the three delegations of the text are ours, and so are the addresses.
+2.3.1	proved	Examples.indirection	The example of 2.3. That the resolver copes with any number of levels is lookup_eq_addresses, in DNS/Lookup.lean, for a limit on the work that is large enough.
+2.3.1	elsewhere		RFC 1123, 6.1.3.3, for the counter that limits the work: work_bounded.
+2.4	guidance		
+2.4.1	omitted		The name server of RFC 1034, 4.3.2, sends no queries.
+2.5	guidance		
+2.5.1	omitted		Firewalls, and the rate at which queries are sent. Time is not modelled.
+2.6	guidance		
+2.6.1	omitted		Warnings about a zone are not modelled. Zone.WellFormed, of RFC 1034, 4.2.1, asks for an address record only where the name server is below a cut.
+2.7	guidance		
+2.7.1	omitted		Warnings about a zone are not modelled, and nothing depends on a TTL.
+2.8	guidance		
+2.8.1	omitted		Dynamic updates are outside the scope.
+2.9	guidance		
+2.9.1	guidance		
+2.10	guidance		
+2.10.1	omitted		Stub resolvers are outside the scope.
+2.11	guidance		
+2.11.1	elsewhere		RFC 1034, 5.3.3: Resolver.Choice leaves open which server is asked, and SLIST has all of them. How fast a server responds is not modelled.
+3	guidance		
+4	guidance		
+5	guidance		
+6	guidance		
+6.1	guidance		
+6.2	guidance		
