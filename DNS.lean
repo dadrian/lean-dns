@@ -9,11 +9,13 @@ import DNS.RFC.Rfc1123
 import DNS.RFC.Rfc1123.Requirements
 import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
+import DNS.RFC.Rfc1035.Requirements
 import DNS.RFC.Rfc2308.Requirements
 import DNS.RFC.Rfc3596
 import DNS.RFC.Rfc4343
 import DNS.RFC.Rfc4592
 import DNS.RFC.Rfc4592.Examples
+import DNS.RFC.Rfc6604
 import DNS.RFC.Rfc8020
 import DNS.RFC.Rfc9471
 import DNS.RFC.Rfc9471.Requirements
@@ -24,6 +26,8 @@ import DNS.Lookup.Names
 import DNS.Lookup.Zones
 import DNS.Lookup.NameServer
 import DNS.Lookup.Response
+import DNS.RFC.Rfc4592.Requirements
+import DNS.RFC.Rfc6604.Requirements
 import DNS.Lookup.Safety
 import DNS.Lookup.Levels
 import DNS.Lookup.Referral

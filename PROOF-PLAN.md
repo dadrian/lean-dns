@@ -37,7 +37,8 @@ The statement has two halves, which are proved apart.
 `search_spec`: whatever zones of a well-formed database a name server holds, steps 2 to 4 of RFC 1034, 4.3.2,
 find one of four things for a name: nothing with authority (a referral, or no zone); that the authoritative
 zone gives nothing (the name error); a CNAME record of the database, followed by what is found for the canonical
-name (`Chain`); or exactly the records of the type that the authoritative zone gives (`DataAt`). Step 3c is
+name (`Chain`), with a name error only if the database has nothing for the canonical name (`Missing`, RFC 6604, 3);
+or exactly the records of the type that the authoritative zone gives (`DataAt`). Step 3c is
 shown to compute the closest encloser and the source of synthesis of RFC 4592 (`sourceOfSynthesis_eq_some`).
 
 ### Part 3. What the resolver makes of a response (proved: `DNS/Lookup/Response.lean`)
@@ -46,7 +47,8 @@ shown to compute the closest encloser and the source of synthesis of RFC 4592 (`
 from `search_spec` by cases on `analyze`:
 
 - `.answer (.data rrs) _`: the addresses in `rrs` are exactly the addresses of SNAME of that type.
-- `.answer .nameError _`: SNAME has no address.
+- `.answer .nameError _`: SNAME has no address. The name error may be that of a name that SNAME is an alias for
+  (RFC 6604, 3): then the database has nothing for that name (`Missing.no_address`).
 - `.alias target _`: SNAME is an alias for `target`. This uses `noLoop`: no later record of the answer is at
   SNAME again.
 - in both, every record to be cached is true (`CacheOK` below).
@@ -133,11 +135,19 @@ The top-level statement follows with the level of all the zones, for the two req
   search finds choices that fail. The program is not in the repository. This was evidence before the proof: the
   hypotheses of those networks were checked by hand.
 
+## Changes to the algorithms since the proof
+
+- The name error at the end of an alias chain (RFC 6604, 3, and RFC 2308, 2.1): the name server sets it for the
+  name at which its search ends, also when CNAME records led there. This changed the third case of `search_spec`
+  and the alias case of `analyze_respond`, as said above. The statement and the hypotheses did not change, and the
+  later parts of the proof needed no change.
+
+- A truncated response is ignored (RFC 1035, 7.4, and RFC 2181, 9): step 4 of the resolver takes a response with
+  TC as 4d. No name server of the model sets TC, so only the case analyses of `analyze_answer` and `analyze_alias`
+  got a case more.
+
 ## Not decided here
 
-The proof needed no change to a definition, a hypothesis or an algorithm.
-
-Two changes to the algorithms are under discussion elsewhere (the name error at the end of an alias chain, RFC
-6604, and caching only the records at SNAME in step 4c, RFC 2181, 5.4.1). The first would change the second case
-of `search_spec` and the alias case of `analyze_respond`. The second would shorten `Chain.cacheOK`, change the
-alias case of `request_safe`, and remove the case of an alias chain received whole from `request_live`.
+One change to the algorithms is under discussion elsewhere: caching only the records at SNAME in step 4c (RFC
+2181, 5.4.1). It would shorten `Chain.cacheOK`, change the alias case of `request_safe`, and remove the case of an
+alias chain received whole from `request_live`.

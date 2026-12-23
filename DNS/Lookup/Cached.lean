@@ -87,13 +87,13 @@ for, and each is of the type of the query or a CNAME record.
 -/
 theorem search_universe {db : Database} {zones : List Zone} (held : ∀ zone ∈ zones, zone ∈ db.zones) (top : Name)
     (QTYPE : TYPE) (aliases : Nat) :
-    ∀ (original : Bool) (QNAME : Name), QNAME ∈ db.spellings top →
-      ∀ rr ∈ (search zones QTYPE .IN aliases original QNAME).Answer,
+    ∀ (QNAME : Name), QNAME ∈ db.spellings top →
+      ∀ rr ∈ (search zones QTYPE .IN aliases QNAME).Answer,
         rr ∈ db.universe top ∧ (rr.TYPE = QTYPE ∨ rr.TYPE = .CNAME) := by
   induction aliases with
   | zero =>
-    intro original QNAME spelled rr mem
-    rcases search_answer zones QTYPE 0 original QNAME with
+    intro QNAME spelled rr mem
+    rcases search_answer zones QTYPE 0 QNAME with
       empty | ⟨zone, zone_mem, data, data_eq, plain | ⟨r, r_mem, type, one | ⟨less, _, eq, -⟩⟩⟩
     · rw [empty] at mem
       cases mem
@@ -105,8 +105,8 @@ theorem search_universe {db : Database} {zones : List Zone} (held : ∀ zone ∈
       exact ⟨dataFor_universe (held zone zone_mem) spelled data_eq r_mem, .inr type⟩
     · omega
   | succ aliases ih =>
-    intro original QNAME spelled rr mem
-    rcases search_answer zones QTYPE (aliases + 1) original QNAME with
+    intro QNAME spelled rr mem
+    rcases search_answer zones QTYPE (aliases + 1) QNAME with
       empty | ⟨zone, zone_mem, data, data_eq, plain | ⟨r, r_mem, type, one | ⟨less, target, eq, cname, more⟩⟩⟩
     · rw [empty] at mem
       cases mem
@@ -121,7 +121,7 @@ theorem search_universe {db : Database} {zones : List Zone} (held : ∀ zone ∈
       rw [more] at mem
       rcases List.mem_cons.1 mem with rfl | mem
       · exact ⟨first, .inr type⟩
-      · exact ih false target (Database.cname_spelled first cname) rr mem
+      · exact ih target (Database.cname_spelled first cname) rr mem
 
 /-! ## The answer for a name that is no alias -/
 
@@ -131,10 +131,10 @@ A name server may hold a zone many times over, so the bound is not on what it ho
 -/
 theorem search_plain {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {QTYPE : TYPE} (type : QTYPE ≠ .CNAME) (aliases : Nat)
-    (original : Bool) {QNAME : Name} (plain : ¬ ∃ target, db.IsAlias QNAME target) :
-    (search zones QTYPE .IN aliases original QNAME).Answer.length ≤ db.records.length + 1 ∧
-      ∀ rr ∈ (search zones QTYPE .IN aliases original QNAME).Answer, rr.NAME ≈ QNAME := by
-  rcases search_spec wf held type aliases original QNAME with
+    {QNAME : Name} (plain : ¬ ∃ target, db.IsAlias QNAME target) :
+    (search zones QTYPE .IN aliases QNAME).Answer.length ≤ db.records.length + 1 ∧
+      ∀ rr ∈ (search zones QTYPE .IN aliases QNAME).Answer, rr.NAME ≈ QNAME := by
+  rcases search_spec wf held type aliases QNAME with
     ⟨-, -, empty⟩ | ⟨-, -, empty, -⟩ | ⟨-, -, rr, target, rest, -, -, -, -, isAlias, -⟩ |
     ⟨-, -, zone, authority, none, data⟩
   · rw [empty]
@@ -143,7 +143,7 @@ theorem search_plain {db : Database} (wf : db.WellFormed) {zones : List Zone}
     exact ⟨Nat.zero_le _, fun _ mem => absurd mem List.not_mem_nil⟩
   · exact absurd ⟨target, isAlias⟩ plain
   · refine ⟨?_, fun rr mem => (data.1 rr mem).1⟩
-    rcases search_answer zones QTYPE aliases original QNAME with
+    rcases search_answer zones QTYPE aliases QNAME with
       empty | ⟨zone', zone_mem, found, found_eq, all | ⟨r, r_mem, cname, one | ⟨less, target, eq, -, more⟩⟩⟩
     · rw [empty]
       exact Nat.zero_le _
@@ -154,7 +154,7 @@ theorem search_plain {db : Database} (wf : db.WellFormed) {zones : List Zone}
       omega
     · rw [one, List.length_singleton]
       omega
-    · have : r ∈ (search zones QTYPE .IN aliases original QNAME).Answer := by
+    · have : r ∈ (search zones QTYPE .IN aliases QNAME).Answer := by
         rw [more]
         exact List.mem_cons_self
       exact absurd ((data.1 r this).2.1.symm.trans cname) type
@@ -172,6 +172,8 @@ theorem analyze_answer {SNAME : Name} {STYPE : TYPE} {count : Int} {query respon
         rrs.length ≤ response.Answer.length ∧ ∀ rr ∈ rrs, rr ∈ answers ∧ rr.NAME ≈ SNAME := by
   unfold analyze at h
   dsimp only at h
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h
@@ -210,6 +212,8 @@ theorem analyze_alias {SNAME : Name} {STYPE : TYPE} {count : Int} {query respons
   dsimp only at h
   split at h
   · cases h
+  split at h
+  · cases h
   · split at h
     · split at h
       · cases h
@@ -231,7 +235,7 @@ theorem analyze_alias {SNAME : Name} {STYPE : TYPE} {count : Int} {query respons
 /-- What steps 2 to 4 of the name server find for the query that the resolver sends. -/
 theorem algorithm_answer (zones : List Zone) (SNAME : Name) (STYPE : TYPE) (n : Nat) :
     (NameServer.algorithm zones (query SNAME STYPE n)).Answer =
-      (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).Answer :=
+      (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Answer :=
   rfl
 
 /-! ## An alias chain that was received whole -/
@@ -373,7 +377,7 @@ theorem analyze_alias_leads {db : Database} (wf : db.WellFormed) {zones : List Z
   rw [h] at full
   obtain ⟨answers_eq, first, first_mem, first_cname⟩ := analyze_alias h
   rw [algorithm_answer] at answers_eq
-  rcases search_spec wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME with
+  rcases search_spec wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME with
     ⟨-, -, empty⟩ | ⟨-, -, empty, -⟩ | ⟨-, -, rr, target', rest, eq, -, -, cname, isAlias, chain⟩ |
     ⟨-, -, zone, -, -, data⟩
   · rw [empty] at answers_eq

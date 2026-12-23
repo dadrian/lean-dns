@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 482 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 491 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -67,14 +67,15 @@ DNS/
     Rfc1034/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
-      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1123, Rfc2308 and Rfc9471
+      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1035, Rfc1123, Rfc2308,
+                      Rfc4592, Rfc6604 and Rfc9471
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
                       (Examples.lean in Rfc4592 and Rfc9471 is the same for those texts)
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
                       clauses of other RFCs that amend it or that it amends
-    Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, Rfc9471.lean,
-                      each with its folder
+    Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc6604.lean,
+    Rfc8020.lean, Rfc9471.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
   Audit.lean          lists the declarations, and which of them rest on sorry
@@ -129,7 +130,9 @@ top-level statement cannot show such a fault, because the resolver does not look
 3. **Prove each requirement by itself.** A "must" on what the algorithms do gets a theorem of its own in
    `DNS/RFC/RfcN/Requirements.lean`, where N is the RFC that requires it, and a row "required" that names it. If the
    theorem turns out false, the row is "not met". The first are `nameError_carriesSOA` and `noData_carriesSOA` of
-   RFC 2308: a negative answer of the name server carries the SOA record of the zone.
+   RFC 2308: a negative answer of the name server carries the SOA record of the zone. `rcode_finalCycle` of RFC 6604
+   is the first that repaired a row "not met": the name server gives a name error for an alias to a name that does
+   not exist.
 
 To add an RFC to the model:
 

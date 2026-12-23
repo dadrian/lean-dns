@@ -41,7 +41,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 4	guidance		
 4.1	defined	Message messageOctets HasAt IsMessage	messageOctets does not use compression, and is none if a section has more than 65535 records. IsMessage is a relation, because a program may use pointers or not. It does not limit the size. No octets may follow the last record, which the text does not say.
 4.1	proved	isMessage_messageOctets IsMessage.unique	
-4.1.1	defined	Header OPCODE RCODE opcodeValue rcodeValue flags headerOctets Failure Failure.response	The counts are not fields of a Header, since they are the lengths of the sections, and Z is not one, since it must be zero. IsMessage does not read a message where Z is not zero, or where OPCODE or RCODE has a reserved value. Failure is the two response codes by which a server declines a query, for the statement in DNS/Host.lean.	Rfc1123:6.1.2.3
+4.1.1	defined	Header OPCODE RCODE opcodeValue rcodeValue flags headerOctets Failure Failure.response	The counts are not fields of a Header, since they are the lengths of the sections, and Z is not one, since it must be zero. IsMessage does not read a message where Z is not zero, or where OPCODE or RCODE has a reserved value. Failure is the two response codes by which a server declines a query, for the statement in DNS/Host.lean.	Rfc1123:6.1.2.3 Rfc6604:2.1
 4.1.1	proved	octets_inj	Ours, to show that octets determine a message.
 4.1.2	defined	Question questionOctets IsQuestion	A message has exactly one question, so QDCOUNT is 1.
 4.1.3	defined	rdataOctets rrOctets	The form without compression, which a program is free to send. The octets of a TTL are by RFC 2181, 8, and those of an AAAA record by RFC 3596, 2.2. RDLENGTH is not cut, by rdataOctets_length_lt. That a record with a zero TTL is not cached is left out, since time is not modelled.	Rfc2181:8 Rfc3596:2.2
@@ -74,7 +74,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 7.2	elsewhere		RFC 1034, 5.3.3: Resolver.bestServers fills SLIST, and an address is not selected again. Times and histories are guidance.
 7.2	omitted		To go back to an ancestor zone if the only servers are those that would look up their own addresses. The text expects this when records expire or a search for NS records is cached, and nothing expires during a request in RFC 1034, 5.3.3. Requests that need each other in a circle end by the counter of 7.1.
 7.3	elsewhere		RFC 1034, 5.3.3: Resolver.analyze matches a response to a query by its ID and question. That long TTLs are limited is optional.
-7.4	not met		A set from a truncated response should not be cached. Resolver.analyze, of RFC 1034, 5.3.3, does not look at TC, and gives the records of such a response to be cached. No name server of the model truncates a response.	Rfc2181:5.4
+7.4	required	truncated_notCached	A set from a truncated response should not be cached; this is read as a requirement. Resolver.analyze, of RFC 1034, 5.3.3, takes a response with TC as 4d: nothing of it is used or cached, as RFC 2181, 9, says, and the resolver goes on with the other addresses, since it has no other way to ask the same server. No name server of the model truncates a response.	Rfc1123:6.1.3.2 Rfc2181:5.4
 7.4	pending		That the result of a query whose QNAME contains the label "*" is not cached, if it might be used to construct wildcards. That sets of records are never combined is in RFC 2181, 5.4.
 8	omitted		Mail is outside the scope: see TYPE.
 8.1	omitted		Mail is outside the scope: see TYPE.

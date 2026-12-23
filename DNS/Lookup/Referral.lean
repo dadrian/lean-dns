@@ -83,11 +83,11 @@ def referral (zones : List Zone) (zone : Zone) (cut : Name) : Found :=
 Steps 2 to 4 find a cut exactly if the nearest zone that the name server holds has one at or above the name, and
 then they find the referral for the highest such cut.
 -/
-theorem search_cut {zones : List Zone} {QTYPE : TYPE} {aliases : Nat} {original : Bool} {QNAME : Name}
+theorem search_cut {zones : List Zone} {QTYPE : TYPE} {aliases : Nat} {QNAME : Name}
     {zone : Zone} (nearest : nearestZone zones .IN QNAME = some zone) {cut : Name} (is_cut : Zone.IsCut zone cut)
     (below : IsSubdomain QNAME cut) :
     ∃ cut', Zone.IsCut zone cut' ∧ IsSubdomain QNAME cut' ∧
-      search zones QTYPE .IN aliases original QNAME = referral zones zone cut' := by
+      search zones QTYPE .IN aliases QNAME = referral zones zone cut' := by
   cases found : (ancestors QNAME).reverse.find? fun name => Zone.IsCut zone name with
   | none =>
     obtain ⟨-, -, sub, -⟩ := nearestZone_eq_some nearest
@@ -146,12 +146,12 @@ theorem analyze_referral {db : Database} (wf : db.WellFormed) {zones : List Zone
           host, ⟨ns', ⟨⟨mem', type', name'⟩, type', internet ns' mem', name''⟩, eq⟩, held.2.2.1⟩
 
 /-- What steps 2 to 4 find: nothing, or a referral, or something with authority. -/
-theorem search_cases (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (original : Bool) (QNAME : Name) :
-    (nearestZone zones .IN QNAME = none ∧ search zones QTYPE .IN aliases original QNAME = {}) ∨
+theorem search_cases (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME : Name) :
+    (nearestZone zones .IN QNAME = none ∧ search zones QTYPE .IN aliases QNAME = {}) ∨
     (∃ zone cut, nearestZone zones .IN QNAME = some zone ∧ Zone.IsCut zone cut ∧ IsSubdomain QNAME cut ∧
-      search zones QTYPE .IN aliases original QNAME = referral zones zone cut) ∨
+      search zones QTYPE .IN aliases QNAME = referral zones zone cut) ∨
     (∃ zone, nearestZone zones .IN QNAME = some zone ∧
-      (search zones QTYPE .IN aliases original QNAME).authoritative = true) := by
+      (search zones QTYPE .IN aliases QNAME).authoritative = true) := by
   cases nearest : nearestZone zones .IN QNAME with
   | none =>
     refine .inl ⟨rfl, ?_⟩
@@ -195,12 +195,12 @@ theorem analyze_algorithm {db : Database} (wf : db.WellFormed) {zones : List Zon
   have good := analyze_honest wf held type SNAME count n
   have eq : NameServer.algorithm zones (query SNAME STYPE n) =
       respond (query SNAME STYPE n)
-        (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME)
-        ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).Additional ++
-          ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).Answer.filterMap
+        (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME)
+        ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Additional ++
+          ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Answer.filterMap
             NSDNAME?).flatMap (addresses zones .IN)) := rfl
   rw [eq] at good ⊢
-  rcases search_cases zones STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME with
+  rcases search_cases zones STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME with
     ⟨nearest, found⟩ | ⟨zone, cut, nearest, is_cut, below, found⟩ | ⟨zone, nearest, authoritative⟩
   · rw [found]
     have nothing : ∀ extra, analyze SNAME STYPE count (query SNAME STYPE n)

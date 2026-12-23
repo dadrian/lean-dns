@@ -255,27 +255,48 @@ theorem dataAt_of_find_none {zone : Zone} {QNAME : Name} {data : List RR} (sub :
     exact ⟨mem, by rw [eq, renamed_type, type]⟩
 
 /--
+A name for which the database has nothing: its authoritative zone gives no record for it, or it is an alias for
+such a name.
+-/
+inductive Missing (db : Database) : Name → Prop
+  | here {name zone} : db.IsAuthority name zone → (∀ rr0, ¬ Zone.Gives zone name rr0) → Missing db name
+  | alias {name target} : db.IsAlias name target → Missing db target → Missing db name
+
+/-- A name for which the database has nothing has no address. -/
+theorem Missing.no_address {db : Database} (wf : db.WellFormed) {name : Name} (missing : Missing db name)
+    (a : Address) : ¬ db.HasAddress name a := by
+  induction missing with
+  | here authority nothing =>
+    intro has
+    obtain ⟨rr, gives, -⟩ :=
+      (wf.hasAddress_iff_gives authority (fun rr0 gives => absurd gives (nothing rr0)) a).1 has
+    exact nothing rr gives
+  | alias isAlias _ ih => rw [wf.hasAddress_of_alias isAlias]; exact ih
+
+/--
 What steps 2 to 4 find for a name, in the Internet class and for a type other than CNAME, whatever zones of a
 well-formed database the name server holds. One of four:
 
 - nothing with authority: a referral, or no zone above the name;
-- the authoritative zone gives no record for the name: a name error for the QNAME of the query;
-- the name is an alias: its CNAME record, and then what is found for the canonical name;
+- the authoritative zone gives no record for the name: a name error;
+- the name is an alias: its CNAME record, and then what is found for the canonical name. A name error is then
+  that of the canonical name, for which the database has nothing (RFC 6604, 3);
 - the name is no alias: the records of the type that the authoritative zone gives.
 -/
 theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {QTYPE : TYPE} (type : QTYPE ≠ .CNAME) (aliases : Nat)
-    (original : Bool) (QNAME : Name) :
-    let found := search zones QTYPE .IN aliases original QNAME
+    (QNAME : Name) :
+    let found := search zones QTYPE .IN aliases QNAME
     (found.authoritative = false ∧ found.nameError = false ∧ found.Answer = []) ∨
-    (found.authoritative = true ∧ found.nameError = original ∧ found.Answer = [] ∧
+    (found.authoritative = true ∧ found.nameError = true ∧ found.Answer = [] ∧
       ∃ zone, db.IsAuthority QNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone QNAME rr0) ∨
-    (found.authoritative = true ∧ found.nameError = false ∧ ∃ rr target rest, found.Answer = rr :: rest ∧
+    (found.authoritative = true ∧ (found.nameError = true → ∃ target, db.IsAlias QNAME target ∧ Missing db target) ∧
+      ∃ rr target rest, found.Answer = rr :: rest ∧
       rr.NAME ≈ QNAME ∧ rr.CLASS = .IN ∧ CNAME? rr = some target ∧ db.IsAlias QNAME target ∧
       Chain db QTYPE target rest) ∨
     (found.authoritative = true ∧ found.nameError = false ∧ ∃ zone, db.IsAuthority QNAME zone ∧
       (∀ rr0, Zone.Gives zone QNAME rr0 → rr0.TYPE ≠ .CNAME) ∧ DataAt zone QNAME QTYPE found.Answer) := by
-  induction aliases generalizing original QNAME with
+  induction aliases generalizing QNAME with
   | zero =>
     unfold search
     split
@@ -296,7 +317,7 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
           cases found : data.find? (·.TYPE = .CNAME) with
           | some rr =>
             obtain ⟨name, cls, target, cname, isAlias⟩ := isAlias_of_find authority internet data_eq found
-            exact .inr (.inr (.inl ⟨rfl, rfl, rr, target, [], rfl, name, cls, cname, isAlias, .nil⟩))
+            exact .inr (.inr (.inl ⟨rfl, nofun, rr, target, [], rfl, name, cls, cname, isAlias, .nil⟩))
           | none =>
             have copied := dataAt_of_find_none sub data_eq found QTYPE
             exact .inr (.inr (.inr ⟨rfl, rfl, zone, authority, copied.1, copied.2⟩))
@@ -322,9 +343,17 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
           | some rr =>
             obtain ⟨name, cls, target, cname, isAlias⟩ := isAlias_of_find authority internet data_eq found
             simp only [cname]
-            refine .inr (.inr (.inl ⟨trivial, trivial, rr, target, _, rfl, name, cls, cname, isAlias, ?_⟩))
-            have ih' := ih false target
+            have ih' := ih target
             dsimp only at ih'
+            refine .inr (.inr (.inl ⟨trivial, fun error => ⟨target, isAlias, ?_⟩,
+              rr, target, _, rfl, name, cls, cname, isAlias, ?_⟩))
+            · replace error : (search zones QTYPE .IN aliases target).nameError = true := error
+              rcases ih' with ⟨-, no, -⟩ | ⟨-, -, -, zone', authority', nothing⟩ | ⟨-, missing, -⟩ | ⟨-, no, -⟩
+              · rw [no] at error; cases error
+              · exact .here authority' nothing
+              · obtain ⟨target', isAlias', missing'⟩ := missing error
+                exact .alias isAlias' missing'
+              · rw [no] at error; cases error
             rcases ih' with ⟨-, -, e⟩ | ⟨-, -, e, -⟩ |
               ⟨-, -, rr', target', rest, e, name', cls', cname', isAlias', chain⟩ |
               ⟨-, -, zone', authority', none', data'⟩

@@ -57,8 +57,8 @@ private theorem nsdname {ns : RR} {host : Name} (h : ns.RDATA = .NS host) : NSDN
 
 /-- Whatever name server the authority section names, all addresses that step 3b takes for it are added. -/
 private theorem search_glue (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) :
-    ∀ (aliases : Nat) (original : Bool) (QNAME : Name),
-      let found := search zones QTYPE QCLASS aliases original QNAME
+    ∀ (aliases : Nat) (QNAME : Name),
+      let found := search zones QTYPE QCLASS aliases QNAME
       ∀ ns ∈ found.Authority, ∀ host, ns.RDATA = .NS host → ∀ rr ∈ addresses zones QCLASS host,
         rr ∈ found.Additional := by
   have negative {zone : Zone} {ns : RR} {host : Name} {P : Prop} (mem : ns ∈ negativeAuthority zone)
@@ -66,7 +66,7 @@ private theorem search_glue (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) 
   intro aliases
   induction aliases using Nat.strongRecOn with
   | ind aliases ih =>
-    intro original QNAME
+    intro QNAME
     simp only
     intro ns
     unfold search
@@ -79,7 +79,7 @@ private theorem search_glue (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) 
         · exact fun named host data => negative named data
         · split
           · split
-            · exact ih _ (by omega) _ _ ns
+            · exact ih _ (by omega) _ ns
             · exact fun named => absurd named List.not_mem_nil
           · exact fun named => absurd named List.not_mem_nil
           · simp only
@@ -107,7 +107,7 @@ theorem referral_includes_glue (zones : List Zone) (query : Message) {ns rr : RR
   · cases named
   · rename_i standard
     simp only [standard, ite_false]
-    have sent := search_glue _ _ _ _ _ _ ns named host data
+    have sent := search_glue _ _ _ _ _ ns named host data
     rcases mem_addresses available with mem | ⟨zone, zone_mem, cls, authority, other, other_mem, at_host, address, mem⟩
     · exact .inl ⟨rr, List.mem_append_left _ (sent rr mem), name, rfl⟩
     · exact .inr ⟨zone, zone_mem, cls, authority, other, other_mem, at_host, address,
