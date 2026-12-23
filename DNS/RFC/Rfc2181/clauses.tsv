@@ -27,7 +27,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 7.3	omitted		Which name server is the primary one is not modelled.
 8	defined	TTL fieldOfTTL ttlOfField	ttlOfField cuts the field to its low 31 bits only when the bit above them is zero, so nothing is lost. The upper bound that an implementation is free to place on a TTL is left out.		Rfc1034:3.6 Rfc1035:2.3.4 Rfc1035:3.2.1 Rfc1035:4.1.3
 8	proved	ttlOfField_fieldOfTTL	
-9	defined	IsPartOf IsCutTo	A relation, because the text leaves open how much of a set is left. The answer and authority sections are taken to be what is required, and the additional section to be extra. That a client ignores a response with TC set, and asks again by other means, is left out, since messages have no size in RFC 1034, 4.3.2.		Rfc1034:5.3.3 Rfc1035:2.3.4 Rfc1035:4.2.1 Rfc1035:6.2
+9	defined	IsPartOf IsCutTo	A relation, because the text leaves open how much of a set is left. The answer and authority sections are taken to be what is required, and the additional section to be extra. That a client ignores a response with TC set, and asks again by other means, is left out, since messages have no size in RFC 1034, 4.3.2. RFC 9471, 3.1, has the TC bit set also when glue for an in-domain name server is left out of a referral: Rfc9471.IsCutTo has that rule, and IsCutTo here is that of this text alone.	Rfc9471:3.1 Rfc9471:3.2	Rfc1034:5.3.3 Rfc1035:2.3.4 Rfc1035:4.2.1 Rfc1035:6.2
 9	proved	IsPartOf.refl isCutTo_self	
 10	guidance		
 10.1	elsewhere		RFC 1034, 3.6.2: CNAMEIsAlone, without the exception for SIG, NXT and KEY records, since DNSSEC is outside the scope.		Rfc1034:3.6.2
