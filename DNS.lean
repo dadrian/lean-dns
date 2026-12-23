@@ -33,6 +33,7 @@ import DNS.Lookup.Levels
 import DNS.Lookup.Referral
 import DNS.Lookup.Bounds
 import DNS.Lookup.Cached
+import DNS.RFC.Rfc2181.Requirements
 import DNS.Lookup.Invariant
 import DNS.Lookup.Servers
 import DNS.Lookup.Liveness

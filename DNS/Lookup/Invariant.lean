@@ -437,11 +437,10 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have inv' := inv.delegation wf held full
               exact ih_ask _ _ _ _ type spelled inv' (inv'.servers net.SBELT SNAME)
             | «alias» target answers =>
-              obtain ⟨answers_eq, rr, mem, cname⟩ := analyze_alias eq
+              obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
               have inside : ∀ x ∈ answers,
-                  x ∈ (NameServer.algorithm zones (query SNAME STYPE state.choices)).Answer := by
-                rw [answers_eq]
-                exact fun x x_mem => (List.mem_filter.1 x_mem).1
+                  x ∈ (NameServer.algorithm zones (query SNAME STYPE state.choices)).Answer :=
+                fun x x_mem => (kept x x_mem).1
               have inv' := inv.answers full.2 (fun x x_mem => not_ns_of_type type (records x (inside x x_mem)).2)
                 (fun x x_mem => (records x (inside x x_mem)).1)
               have h := ih_request target STYPE

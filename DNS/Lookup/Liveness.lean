@@ -359,10 +359,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
             have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE state.choices] at records
-            have leads := fun target answers => analyze_alias_leads wf held type SNAME SLIST.count state.choices
-              (target := target) (answers := answers)
             generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE state.choices)
-              (NameServer.algorithm zones (query SNAME STYPE state.choices)) = analysis at full leads ⊢
+              (NameServer.algorithm zones (query SNAME STYPE state.choices)) = analysis at full ⊢
             cases analysis with
             | answer result answers => exact (analyze_answer eq).1
             | delegation rrs =>
@@ -387,11 +385,10 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
               rw [Nat.add_mul, Nat.one_mul] at this
               omega
             | «alias» target answers =>
-              obtain ⟨answers_eq, rr, mem, cname⟩ := analyze_alias eq
+              obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
               have inside : ∀ x ∈ answers,
-                  x ∈ (NameServer.algorithm zones (query SNAME STYPE state.choices)).Answer := by
-                rw [answers_eq]
-                exact fun x x_mem => (List.mem_filter.1 x_mem).1
+                  x ∈ (NameServer.algorithm zones (query SNAME STYPE state.choices)).Answer :=
+                fun x x_mem => (kept x x_mem).1
               have inv' := inv.answers full.2 (fun x x_mem => not_ns_of_type type (records x (inside x x_mem)).2)
                 (fun x x_mem => (records x (inside x x_mem)).1)
               cases has_depth with
@@ -400,22 +397,14 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
                 have has_depth' := all _ full.1
                 have := succ_mul depth
                 have := succ_mul (depth + 1)
-                rcases leads target answers rfl with cnames | follow
-                · refine ih_request target STYPE _ depth type (closed _ _ named full.1)
-                    (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' (fun other half => ?_)
-                    has_depth' (by omega)
-                  rcases half.of_add with old | ⟨x, x_mem, -, x_address⟩
-                  · exact cond other old
-                  · rw [address_of_cname (cnames x x_mem)] at x_address
-                    cases x_address
-                · obtain ⟨steps, found⟩ := follow (CACHE.add state.CACHE.answers answers) inv'.ok
-                    fun x x_mem => mem_add.2 (.inr x_mem)
-                  have := found.steps_le inv'.ok depth has_depth'
-                  have : depth + 1 ≤ (depth + 1) * P := Nat.le_mul_of_pos_right _ (by omega)
-                  exact request_leads net.SBELT net.send choice
-                    (state := { CACHE := { answers := CACHE.add state.CACHE.answers answers,
-                                           delegations := state.CACHE.delegations },
-                                choices := state.choices + 1 }) found counter (by omega)
+                -- Step 4c caches CNAME records alone (RFC 2181, 5.4.1), so no name gets a part of its addresses.
+                refine ih_request target STYPE _ depth type (closed _ _ named full.1)
+                  (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' (fun other half => ?_)
+                  has_depth' (by omega)
+                rcases half.of_add with old | ⟨x, x_mem, -, x_address⟩
+                · exact cond other old
+                · rw [address_of_cname (kept x x_mem).2.2.2] at x_address
+                  cases x_address
             | bizarre =>
               refine rest_case fun works => ?_
               obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works

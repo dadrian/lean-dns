@@ -291,7 +291,8 @@ example :
 /--
 A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 6 on its work.
 It asks the address `2`, where nothing is, then the root name server at `1`, and then the name server of `a` at
-`3`. A limit of 5 is too small.
+`3`, twice: for `x.a`, which is an alias, and for `www.a`, since it trusts only the CNAME record of the first
+response (RFC 2181, 5.4.1). A limit of 5 is too small.
 
 This is one run for one host, and not a proof of the top-level statement.
 -/

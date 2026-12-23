@@ -116,9 +116,8 @@ chain. `sure_exists` then gives a limit for every level, and the limit does not 
   A records of `h` alone. This is harmless. The AAAA request is taken at the least level of `h`, and a zone that
   it needs is within that level, so it cannot have `h` as its chosen name server without glue: that would put `h`
   within a lower level.
-- One case was not in the plan. Step 4c may cache address records at the end of an alias chain, for a name that
-  then is `Half`. In that case the chain was received whole, and step 1 answers from the cache without asking
-  again (`analyze_alias_leads`, `request_leads`).
+- One case was not in the plan, and is gone since step 4c caches CNAME records alone (see the changes below): an
+  alias chain received whole, with address records at its end for a name that then was `Half`.
 
 The top-level statement follows with the level of all the zones, for the two requests of `lookup`.
 
@@ -146,8 +145,8 @@ The top-level statement follows with the level of all the zones, for the two req
   TC as 4d. No name server of the model sets TC, so only the case analyses of `analyze_answer` and `analyze_alias`
   got a case more.
 
-## Not decided here
-
-One change to the algorithms is under discussion elsewhere: caching only the records at SNAME in step 4c (RFC
-2181, 5.4.1). It would shorten `Chain.cacheOK`, change the alias case of `request_safe`, and remove the case of an
-alias chain received whole from `request_live`.
+- Only the records at SNAME are trusted (RFC 2181, 5.4.1): of an authoritative answer section, step 4 of the
+  resolver returns and caches the data at SNAME, or the CNAME record at SNAME, and then asks for the canonical name
+  itself. `analyze_alias` says so, and the alias case of `analyze_respond` keeps the CNAME record alone. The case
+  of an alias chain received whole is gone from `request_live`, with `Leads`, `request_leads` and
+  `analyze_alias_leads`: no name can get a part of its addresses from step 4c any more.
