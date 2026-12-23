@@ -10,9 +10,9 @@ up to: a resolver that follows RFC 1034, asking name servers that follow RFC 103
 that the zones hold for a host name, although some of the name servers are down, fail or do not hold the zone
 that they are listed for.
 
-The statement is not proved. The two algorithms that it speaks of are transcribed in
-`DNS/RFC/Rfc1034/Algorithms.lean`. The hypotheses were reasoned by hand from the texts, and that they are enough is
-not tested. `DNS/Example.lean` shows that they can be met, and runs one lookup. They hold of the whole database,
+The statement, `lookup_eq_addresses`, is in `DNS/Lookup.lean` with its proof. The two algorithms that it speaks of
+are transcribed in `DNS/RFC/Rfc1034/Algorithms.lean`. The hypotheses were reasoned by hand from the texts, and the
+proof shows that they are enough. `DNS/Example.lean` shows that they can be met, and runs one lookup. They hold of the whole database,
 which is provisional: a later statement may ask only for what a lookup of the host touches.
 
 ## What the algorithms must do
@@ -210,18 +210,11 @@ structure Network.Serves (net : Network) (db : Database) : Prop where
   /-- At least one name server works for each zone, where the resolver can reach it. -/
   reachable : ∀ zone ∈ db.zones, net.Reachable db zone
 
-/--
-**The top-level statement.** If the zones are well formed and the name servers serve them, then a lookup of the
-addresses of a host finds exactly the addresses that the zones give for the host, whatever the resolver chooses
-on the way, provided that the limit on its work is large enough.
+/-!
+## The top-level statement
 
-"Large enough" is stated as a threshold: there is a number, which depends on the zones, the name servers and the
-host and not on the choices, such that every limit from that number on is enough. The statement does not say what
-the number is. Below it, a lookup may fail, and it never returns a wrong address.
+The theorem `lookup_eq_addresses` relates `lookup` to `Database.HasAddress` under the two hypotheses above. It is
+stated and proved in `DNS/Lookup.lean`, after the lemmas of `DNS/Lookup/`.
 -/
-theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
-    (host : Name) :
-    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := sorry
 
 end DNS

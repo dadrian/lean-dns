@@ -125,7 +125,8 @@ theorem aliasDepth_of_seen {db : Database} (wf : db.WellFormed) (depth : Nat) :
 /-- No chain of aliases is longer than the number of CNAME records in the zones: none returns to a name. -/
 theorem Database.WellFormed.aliasDepth {db : Database} (wf : db.WellFormed) (name : Name) :
     AliasDepth db name (db.records.filterMap CNAME?).length :=
-  aliasDepth_of_seen wf (db.records.filterMap CNAME?).length [] name List.nodup_nil (fun _ mem => absurd mem List.not_mem_nil)
+  aliasDepth_of_seen wf (db.records.filterMap CNAME?).length [] name List.nodup_nil
+    (fun _ mem => absurd mem List.not_mem_nil)
     (fun _ mem => absurd mem List.not_mem_nil) (by simp)
 
 /-! ## The records of an answer -/

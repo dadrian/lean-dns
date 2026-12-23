@@ -249,7 +249,8 @@ theorem send_cases {net : Network} {address : Address} {query response : Message
     (sent : net.send address query = some response) :
     ∃ zones, net.server address = some zones ∧
       ((net.fault address query = none ∧ response = NameServer.algorithm zones query) ∨
-        ∃ code : Rfc1035.Failure, response = code.response query) := by
+        ∃ code : Rfc1035.Failure, net.fault address query = some (.failure code) ∧
+          response = code.response query) := by
   unfold Network.send at sent
   obtain ⟨zones, server, sent⟩ := Option.bind_eq_some_iff.1 sent
   refine ⟨zones, server, ?_⟩
@@ -258,9 +259,9 @@ theorem send_cases {net : Network} {address : Address} {query response : Message
     cases sent
     exact .inl ⟨none, rfl⟩
   · cases sent
-  · next code _ =>
+  · next code fault =>
     cases sent
-    exact .inr ⟨code, rfl⟩
+    exact .inr ⟨code, fault, rfl⟩
 
 theorem not_ns_of_type {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) {rr : RR}
     (h : rr.TYPE = STYPE ∨ rr.TYPE = .CNAME) : rr.TYPE ≠ .NS := by
@@ -407,7 +408,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
         split
         · exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
         · next response sent =>
-          obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, rfl⟩⟩ := send_cases sent
+          obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases sent
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
             have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true
