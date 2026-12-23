@@ -288,6 +288,20 @@ example :
       response.Answer = [⟨wwwA, .IN, 0, .CNAME xA⟩] ∧ response.Authority = [soa a] := by
   decide +kernel
 
+/-- A zone in which `www.a` and `x.a` are aliases for each other. -/
+def loopZone : Zone := ⟨a, .IN, [soa a, ⟨wwwA, .IN, 0, .CNAME xA⟩, ⟨xA, .IN, 0, .CNAME wwwA⟩]⟩
+
+open Resolver in
+/--
+For a loop of aliases, the name server answers with each CNAME record of the loop once (RFC 2181, 5.5), and without
+an error: it stops where the loop comes back to the name of the question.
+-/
+example :
+    let response := NameServer.algorithm [loopZone] (query wwwA .A 0)
+    response.Header.AA = true ∧ response.Header.RCODE = .NoError ∧
+      response.Answer = [⟨wwwA, .IN, 0, .CNAME xA⟩, ⟨xA, .IN, 0, .CNAME wwwA⟩] ∧ response.Authority = [] := by
+  decide +kernel
+
 /--
 A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 6 on its work.
 It asks the address `2`, where nothing is, then the root name server at `1`, and then the name server of `a` at

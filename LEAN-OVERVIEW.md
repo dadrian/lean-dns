@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 496 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 507 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.

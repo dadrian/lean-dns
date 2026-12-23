@@ -20,7 +20,8 @@ private theorem cname_of_type {rr : RR} (h : rr.TYPE = .CNAME) : ∃ target, rr.
 3.3.3: if the name in the question does not exist in the zone, and the data at the source of synthesis is a CNAME,
 and QTYPE doesn't match CNAME, then the name server copies the CNAME record into the answer section with the owner
 changed to QNAME, changes QNAME to the canonical name and goes back to step 1: the rest of the answer section is
-what steps 2 to 4 find for the canonical name, with one alias less to follow.
+what steps 2 to 4 find for the canonical name, with one alias less to follow, or the beginning of that, up to where
+a loop of aliases comes back to QNAME (RFC 2181, 5.5).
 
 `zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c. `source` says
 that a CNAME record is at the source of synthesis. The record that is copied is one of those: a zone should have only
@@ -32,10 +33,10 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
     (authority : Zone.IsAuthoritativeFor zone query.Question.QNAME)
     (missing : ¬ Zone.Exists zone query.Question.QNAME)
     (source : ∃ rr ∈ zone.RRs, Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.TYPE = .CNAME) :
-    ∃ rr ∈ zone.RRs, ∃ target aliases,
+    ∃ rr ∈ zone.RRs, ∃ target aliases rest,
       Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.RDATA = .CNAME target ∧
-      (algorithm zones query).Answer = { rr with NAME := query.Question.QNAME } ::
-        (search zones query.Question.QTYPE query.Question.QCLASS aliases target).Answer ∧
+      rest <+: (search zones query.Question.QTYPE query.Question.QCLASS aliases target).Answer ∧
+      (algorithm zones query).Answer = { rr with NAME := query.Question.QNAME } :: rest ∧
       aliases + 1 = (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) := by
   obtain ⟨rr0, mem0, source0, type0⟩ := source
   have answer : (algorithm zones query).Answer = (search zones query.Question.QTYPE query.Question.QCLASS
@@ -76,9 +77,12 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
     simp only at cname
     subst cname
     rfl
-  refine ⟨rr, rr_mem.1, target, n, (sourceOfSynthesis_eq_some source_eq rr.NAME).2 rr_mem.2, cname, ?_, count_eq.symm⟩
+  have source := (sourceOfSynthesis_eq_some source_eq rr.NAME).2 rr_mem.2
   rw [count_eq, search]
   simp only [nearest, no_cut, missing, ↓reduceIte, source_eq, Option.bind_some, any, type, found, target_eq]
+  split
+  · exact ⟨rr, rr_mem.1, target, n, _, source, cname, List.takeWhile_prefix _, rfl, rfl⟩
+  · exact ⟨rr, rr_mem.1, target, n, _, source, cname, List.prefix_refl _, rfl, rfl⟩
 
 /--
 4.9: if the source of synthesis is an empty non-terminal, the response is one of no error with no data: for a QNAME

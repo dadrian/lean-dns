@@ -82,7 +82,9 @@ private theorem search_glue (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) 
         · exact fun named host data => negative named data
         · split
           · split
-            · exact ih _ (by omega) _ ns
+            · split
+              · exact fun named => absurd named List.not_mem_nil
+              · exact ih _ (by omega) _ ns
             · exact fun named => absurd named List.not_mem_nil
           · exact fun named => absurd named List.not_mem_nil
           · simp only

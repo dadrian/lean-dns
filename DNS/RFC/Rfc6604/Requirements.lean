@@ -85,7 +85,7 @@ theorem aa_firstCycle {zones : List Zone} (query : Message) (opcode : query.Head
       | some data =>
         dsimp only
         split
-        · split <;> rfl
+        · split <;> first | rfl | (split <;> rfl)
         · rfl
         · rfl
   · subst result

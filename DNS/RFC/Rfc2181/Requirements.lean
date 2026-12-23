@@ -86,4 +86,18 @@ theorem addresses_noDuplicates (zones : List Zone) (QCLASS : CLASS) (host : Name
   exact (once_pairwise _).imp_of_mem fun {a b} a_mem b_mem differ same =>
     differ ⟨same.1, address_eq_of_sameData (address a a_mem) (address b b_mem) same.2.2.2⟩
 
+/--
+5.5: an RRSet is included only once in a reply. In the answer section of the name server (`NameServer.algorithm`,
+of RFC 1034, 4.3.2), no record is at the name of a CNAME record before it: the name server stops where a loop of
+aliases comes back to a name, so each CNAME record of the loop is there once. A query for the type CNAME follows
+no CNAME record, so it is left out.
+-/
+theorem answer_aliasOnce (zones : List Zone) (query : Message) (type : query.Question.QTYPE ≠ .CNAME) :
+    (NameServer.algorithm zones query).Answer.Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
+  unfold NameServer.algorithm
+  dsimp only
+  split
+  · exact .nil
+  · exact search_aliasOnce zones type _ _ _
+
 end DNS.RFC.Rfc2181

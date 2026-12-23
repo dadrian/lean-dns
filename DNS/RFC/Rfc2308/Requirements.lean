@@ -92,6 +92,11 @@ private inductive Round (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (ali
       found.Answer = alias :: (search zones QTYPE QCLASS n target).Answer →
       found.Authority = (search zones QTYPE QCLASS n target).Authority →
       found.nameError = (search zones QTYPE QCLASS n target).nameError → Round ..
+  | loop (alias target n) : alias? zones QTYPE QCLASS QNAME = some alias → CNAME? alias = some target →
+      aliases = n + 1 →
+      ((search zones QTYPE QCLASS n target).Answer.any fun rr => rr.NAME ≈ alias.NAME) = true →
+      found.Answer = alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ alias.NAME) →
+      found.Authority = [] → found.nameError = false → Round ..
 
 private theorem round (zones QTYPE QCLASS aliases QNAME) :
     Round zones QTYPE QCLASS aliases QNAME (search zones QTYPE QCLASS aliases QNAME) := by
@@ -122,7 +127,11 @@ private theorem round (zones QTYPE QCLASS aliases QNAME) :
             · cases is_alias
             · simpa using List.find?_some is_alias
           split
-          case h_1 target is_target => exact .alias alias target n found is_target rfl rfl rfl rfl
+          case h_1 target is_target =>
+            dsimp only
+            split
+            case isTrue again => exact .loop alias target n found is_target rfl again rfl rfl rfl
+            case isFalse => exact .alias alias target n found is_target rfl rfl rfl rfl
           case h_2 none =>
             have := cname?_isSome alias
             simp [none, type] at this
@@ -257,6 +266,7 @@ private theorem answer_alias {zones QTYPE QCLASS} (type : QTYPE ≠ .CNAME) :
     | data _ _ _ _ _ answer => simp_all [List.mem_filter]
     | last alias found _ answer => simp only [answer, List.mem_singleton] at mem; exact ⟨_, mem ▸ found⟩
     | alias _ _ _ _ _ h => cases h
+    | loop _ _ _ _ _ h => cases h
   | succ n ih =>
     intro QNAME rr mem is_cname
     cases round zones QTYPE QCLASS (n + 1) QNAME with
@@ -265,6 +275,12 @@ private theorem answer_alias {zones QTYPE QCLASS} (type : QTYPE ≠ .CNAME) :
     | nameError _ _ _ _ _ answer => simp [answer] at mem
     | data _ _ _ _ _ answer => simp_all [List.mem_filter]
     | last _ _ h => cases h
+    | loop alias target m found _ h _ answer =>
+      cases h
+      rw [answer, List.mem_cons] at mem
+      rcases mem with rfl | mem
+      · exact ⟨_, found⟩
+      · exact ih _ _ ((List.takeWhile_prefix _).subset mem) is_cname
     | alias alias target m found _ h answer =>
       cases h
       rw [answer, List.mem_cons] at mem
@@ -396,6 +412,206 @@ private theorem carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.We
   rw [authority]
   exact List.mem_filterMap.2 ⟨soa, List.mem_filter.2 ⟨mem.1, by simpa using top⟩, h⟩
 
+/-! ## A loop of aliases -/
+
+private theorem name_of_nodeData {zone : Zone} {QNAME : Name} {data : List RR} (node : nodeData zone QNAME = some data) :
+    ∀ rr ∈ data, rr.NAME ≈ QNAME := by
+  intro rr mem
+  unfold nodeData at node
+  split at node
+  · cases node
+    simp only [List.mem_filter, decide_eq_true_eq] at mem
+    exact mem.2
+  · obtain ⟨source, _, node⟩ := Option.bind_eq_some_iff.1 node
+    split at node
+    · cases node
+      obtain ⟨rr, _, rfl⟩ := List.mem_map.1 mem
+      exact Setoid.refl _
+    · cases node
+
+private theorem takeWhile_takeWhile_of_mem {α} {p q : α → Bool} {w : α} (stop : p w = false) :
+    ∀ {l : List α}, w ∈ l.takeWhile q → (l.takeWhile q).takeWhile p = l.takeWhile p
+  | [], mem => by cases mem
+  | a :: l, mem => by
+    rw [List.takeWhile_cons] at mem ⊢
+    cases qa : q a with
+    | false => simp [qa] at mem
+    | true =>
+      simp only [qa, ↓reduceIte] at mem ⊢
+      rw [List.takeWhile_cons, List.takeWhile_cons]
+      cases pa : p a with
+      | false => rfl
+      | true =>
+        rcases List.mem_cons.1 mem with rfl | mem
+        · rw [pa] at stop; cases stop
+        · simp only [↓reduceIte]
+          rw [takeWhile_takeWhile_of_mem stop mem]
+
+private theorem of_mem_takeWhile {α} {p : α → Bool} {w : α} : ∀ {l : List α}, w ∈ l.takeWhile p → p w = true
+  | [], mem => by cases mem
+  | a :: l, mem => by
+    rw [List.takeWhile_cons] at mem
+    cases pa : p a with
+    | false => simp [pa] at mem
+    | true =>
+      simp only [pa, ↓reduceIte] at mem
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact pa
+      · exact of_mem_takeWhile mem
+
+section
+variable {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
+
+/--
+If the answer of a search has a record at `x`, the name of the search is `x`, or the answer has a CNAME record at
+the name of the search before its first record at `x`.
+-/
+private theorem loop_head (m : Nat) (t x : Name)
+    (again : ((search zones QTYPE QCLASS m t).Answer.any fun rr => rr.NAME ≈ x) = true) :
+    t ≈ x ∨ ∃ r ∈ (search zones QTYPE QCLASS m t).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x),
+      r.TYPE = .CNAME ∧ r.NAME ≈ t := by
+  obtain ⟨w, mem, at_x⟩ := List.any_eq_true.1 again
+  replace at_x := of_decide_eq_true at_x
+  have first {alias : RR} {rest : List RR} (found : alias? zones QTYPE QCLASS t = some alias) :
+      t ≈ x ∨ ∃ r ∈ (alias :: rest).takeWhile (fun rr => ¬ rr.NAME ≈ x), r.TYPE = .CNAME ∧ r.NAME ≈ t := by
+    by_cases h : alias.NAME ≈ x
+    · exact .inl (Setoid.trans (Setoid.symm (alias?_spec found).2.2.1) h)
+    · exact .inr ⟨alias, by simp [h], (alias?_spec found).2.1, (alias?_spec found).2.2.1⟩
+  cases round zones QTYPE QCLASS m t with
+  | outside _ _ found => simp [found] at mem
+  | referral _ _ _ _ _ _ answer => simp [answer] at mem
+  | nameError _ _ _ _ _ answer => simp [answer] at mem
+  | data zone data _ node _ answer =>
+    rw [answer] at mem
+    exact .inl (Setoid.trans (Setoid.symm (name_of_nodeData node w (List.mem_filter.1 mem).1)) at_x)
+  | last alias found _ answer =>
+    rw [answer, List.mem_singleton] at mem
+    subst mem
+    exact .inl (Setoid.trans (Setoid.symm (alias?_spec found).2.2.1) at_x)
+  | alias alias target n found _ _ answer => rw [answer]; exact first found
+  | loop alias target n found _ _ _ answer => rw [answer]; exact first found
+
+/--
+Up to the first record at `x`, the CNAME records of an answer lead on: the target of each is `x`, or a CNAME
+record at the target is there too.
+-/
+private theorem loop_closed : ∀ (m : Nat) (t x : Name),
+    ((search zones QTYPE QCLASS m t).Answer.any fun rr => rr.NAME ≈ x) = true →
+    ∀ rr ∈ (search zones QTYPE QCLASS m t).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x), ∀ u, CNAME? rr = some u →
+      u ≈ x ∨ ∃ r ∈ (search zones QTYPE QCLASS m t).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x),
+        r.TYPE = .CNAME ∧ r.NAME ≈ u := by
+  intro m
+  induction m with
+  | zero =>
+    intro t x again rr rr_mem u cname
+    obtain ⟨w, mem, at_x⟩ := List.any_eq_true.1 again
+    replace at_x := of_decide_eq_true at_x
+    have not_x : ¬ rr.NAME ≈ x := of_decide_eq_true (of_mem_takeWhile (p := fun rr : RR => decide (¬ rr.NAME ≈ x)) rr_mem)
+    replace rr_mem := (List.takeWhile_prefix _).subset rr_mem
+    exfalso
+    cases round zones QTYPE QCLASS 0 t with
+    | outside _ _ found => simp [found] at mem
+    | referral _ _ _ _ _ _ answer => simp [answer] at mem
+    | nameError _ _ _ _ _ answer => simp [answer] at mem
+    | data zone data _ node _ answer =>
+      rw [answer] at mem rr_mem
+      exact not_x (Setoid.trans (name_of_nodeData node rr (List.mem_filter.1 rr_mem).1)
+        (Setoid.trans (Setoid.symm (name_of_nodeData node w (List.mem_filter.1 mem).1)) at_x))
+    | last alias found _ answer =>
+      rw [answer, List.mem_singleton] at mem rr_mem
+      subst mem rr_mem
+      exact not_x at_x
+    | alias _ _ _ _ _ h => cases h
+    | loop _ _ _ _ _ h => cases h
+  | succ n ih =>
+    intro t x again rr rr_mem u cname
+    obtain ⟨w, mem, at_x⟩ := List.any_eq_true.1 again
+    replace at_x := of_decide_eq_true at_x
+    have not_x : ¬ rr.NAME ≈ x := of_decide_eq_true (of_mem_takeWhile (p := fun rr : RR => decide (¬ rr.NAME ≈ x)) rr_mem)
+    -- The CNAME record of this round, followed by the answer for its target up to the first record at `x`.
+    have step {alias : RR} {target : Name} (is_target : CNAME? alias = some target)
+        (again : ((search zones QTYPE QCLASS n target).Answer.any fun rr => rr.NAME ≈ x) = true)
+        (rr_mem : rr ∈ alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x)) :
+        u ≈ x ∨ ∃ r ∈ alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x),
+          r.TYPE = .CNAME ∧ r.NAME ≈ u := by
+      rcases List.mem_cons.1 rr_mem with rfl | rr_mem
+      · rw [is_target] at cname
+        cases cname
+        exact (loop_head n u x again).imp id fun ⟨r, r_mem, is⟩ => ⟨r, List.mem_cons_of_mem _ r_mem, is⟩
+      · exact (ih target x again rr rr_mem u cname).imp id fun ⟨r, r_mem, is⟩ =>
+          ⟨r, List.mem_cons_of_mem _ r_mem, is⟩
+    cases round zones QTYPE QCLASS (n + 1) t with
+    | outside _ _ found => simp [found] at mem
+    | referral _ _ _ _ _ _ answer => simp [answer] at mem
+    | nameError _ _ _ _ _ answer => simp [answer] at mem
+    | data zone data _ node _ answer =>
+      exfalso
+      replace rr_mem := (List.takeWhile_prefix _).subset rr_mem
+      rw [answer] at mem rr_mem
+      exact not_x (Setoid.trans (name_of_nodeData node rr (List.mem_filter.1 rr_mem).1)
+        (Setoid.trans (Setoid.symm (name_of_nodeData node w (List.mem_filter.1 mem).1)) at_x))
+    | last _ _ h => cases h
+    | alias alias target k found is_target eq answer =>
+      cases eq
+      rw [answer] at mem rr_mem ⊢
+      by_cases h : alias.NAME ≈ x
+      · simp [h] at rr_mem
+      · have keep : (alias :: (search zones QTYPE QCLASS n target).Answer).takeWhile (fun rr => ¬ rr.NAME ≈ x) =
+            alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x) := by
+          simp [h]
+        rw [keep] at rr_mem ⊢
+        rcases List.mem_cons.1 mem with rfl | mem
+        · exact absurd at_x h
+        · exact step is_target (List.any_eq_true.2 ⟨w, mem, decide_eq_true at_x⟩) rr_mem
+    | loop alias target k found is_target eq _ answer =>
+      cases eq
+      rw [answer] at mem rr_mem ⊢
+      by_cases h : alias.NAME ≈ x
+      · simp [h] at rr_mem
+      · rcases List.mem_cons.1 mem with rfl | mem
+        · exact absurd at_x h
+        · have keep : (alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile
+              (fun rr => ¬ rr.NAME ≈ alias.NAME)).takeWhile (fun rr => ¬ rr.NAME ≈ x) =
+              alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ x) := by
+            rw [List.takeWhile_cons]
+            simp only [h, not_false_eq_true, decide_true, ↓reduceIte]
+            rw [takeWhile_takeWhile_of_mem (by simpa using at_x) mem]
+          rw [keep] at rr_mem ⊢
+          exact step is_target
+            (List.any_eq_true.2 ⟨w, (List.takeWhile_prefix _).subset mem, decide_eq_true at_x⟩) rr_mem
+
+/-- Where the search finds a loop of aliases, every name that it reaches has a CNAME record in the answer. -/
+private theorem loop_reach {alias : RR} {target QNAME : Name} {n : Nat}
+    (found : alias? zones QTYPE QCLASS QNAME = some alias) (is_target : CNAME? alias = some target)
+    (again : ((search zones QTYPE QCLASS n target).Answer.any fun rr => rr.NAME ≈ alias.NAME) = true) (i : Nat) :
+    ∃ y, reach zones QTYPE QCLASS QNAME i = some y ∧ Continues
+      (alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ alias.NAME)) y := by
+  have spec := alias?_spec found
+  have here {u : Name} (h : u ≈ alias.NAME ∨
+      ∃ r ∈ (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ alias.NAME),
+        r.TYPE = .CNAME ∧ r.NAME ≈ u) : Continues
+      (alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ alias.NAME)) u := by
+    rcases h with same | ⟨r, r_mem, is⟩
+    · exact ⟨alias, List.mem_cons_self, spec.2.1, Setoid.symm same⟩
+    · exact ⟨r, List.mem_cons_of_mem _ r_mem, is⟩
+  induction i with
+  | zero => exact ⟨QNAME, rfl, alias, List.mem_cons_self, spec.2.1, spec.2.2.1⟩
+  | succ i ih =>
+    obtain ⟨y, at_y, r, r_mem, r_type, r_at⟩ := ih
+    rw [reach, at_y, Option.bind_some]
+    rcases List.mem_cons.1 r_mem with rfl | r_mem
+    · refine ⟨target, ?_, here (loop_head n target _ again)⟩
+      rw [next_congr zones QTYPE QCLASS (Setoid.trans (Setoid.symm r_at) spec.2.2.1), next, found]
+      exact is_target
+    · obtain ⟨name, followed⟩ := answer_alias spec.1 n target r ((List.takeWhile_prefix _).subset r_mem) r_type
+      obtain ⟨u, cname⟩ := Option.isSome_iff_exists.1 (by rw [cname?_isSome, r_type]; rfl : (CNAME? r).isSome)
+      refine ⟨u, ?_, here (loop_closed n target _ again r r_mem u cname)⟩
+      rw [next_congr zones QTYPE QCLASS (Setoid.trans (Setoid.symm r_at) (alias?_spec followed).2.2.1), next,
+        followed]
+      exact cname
+
+end
+
 /-- A search that finds no data ends in a negative answer, unless it was cut off in a chain of aliases. -/
 private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
     (wf : ∀ zone ∈ zones, Zone.WellFormed zone) {answer : List RR}
@@ -446,6 +662,7 @@ private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS
       simpa [this] using authority
     | last _ h => simp [none] at h
     | alias _ _ _ h => simp [none] at h
+    | loop _ _ _ h => simp [none] at h
   induction n with
   | zero =>
     intro QNAME sub chain empty form
@@ -459,6 +676,7 @@ private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS
       cases round zones QTYPE QCLASS 0 QNAME with
       | last other found _ answer_eq => rw [h] at found; cases found; simp [answer_eq]
       | alias _ _ _ _ _ h => cases h
+      | loop _ _ _ _ _ h => cases h
       | outside _ none | referral _ _ _ _ none | nameError _ _ none | data _ _ _ _ none => simp [h] at none
   | succ n ih =>
     intro QNAME sub chain empty form
@@ -468,6 +686,12 @@ private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS
       cases round zones QTYPE QCLASS (n + 1) QNAME with
       | last _ _ h => cases h
       | outside _ none | referral _ _ _ _ none | nameError _ _ none | data _ _ _ _ none => simp [h] at none
+      | loop other target m found is_target eq again answer_eq =>
+        cases eq
+        right
+        intro i _
+        obtain ⟨y, at_y, r, mem, r_type, r_at⟩ := loop_reach found is_target again i
+        exact ⟨y, at_y, r, sub r (by rw [answer_eq]; exact mem), r_type, r_at⟩
       | alias other target m found is_target eq answer_eq authority =>
         cases eq
         rw [h] at found
@@ -514,6 +738,7 @@ private theorem search_nameError {zones : List Zone} {QTYPE : TYPE} {QCLASS : CL
       | cname h _ => have := next_of_cname followed h; simp [next, none] at this
     | referral _ _ _ _ _ _ _ no | data _ _ _ _ _ _ _ no | last _ _ _ _ no => simp [no] at error
     | alias _ _ _ _ _ h => cases h
+    | loop _ _ _ _ _ h => cases h
   | succ n ih =>
     intro QNAME sub chain error
     cases round zones QTYPE QCLASS (n + 1) QNAME with
@@ -523,6 +748,7 @@ private theorem search_nameError {zones : List Zone} {QTYPE : TYPE} {QCLASS : CL
       | last => exact ⟨zone, nearest, authority⟩
       | cname h _ => have := next_of_cname followed h; simp [next, none] at this
     | referral _ _ _ _ _ _ _ no | data _ _ _ _ _ _ _ no | last _ _ _ _ no => simp [no] at error
+    | loop _ _ _ _ _ _ _ _ _ no => simp [no] at error
     | alias alias target m found is_target eq answer_eq authority error_eq =>
       cases eq
       rw [answer_eq] at sub
@@ -553,6 +779,7 @@ private theorem nameError_of_no_alias {zones : List Zone} {QTYPE : TYPE} {QCLASS
   | data zone data nearest node _ _ _ no => simp [no, nearest, node]
   | last _ h => simp [no_alias] at h
   | alias _ _ _ h => simp [no_alias] at h
+  | loop _ _ _ h => simp [no_alias] at h
 
 /--
 The search sets a name error exactly when a search from the QNAME of RFC 2308, the name at the end of the CNAME
@@ -586,6 +813,7 @@ private theorem search_error {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
       cases round zones QTYPE QCLASS 0 QNAME with
       | last other found _ answer_eq => rw [h] at found; cases found; simp [answer_eq]
       | alias _ _ _ _ _ h => cases h
+      | loop _ _ _ _ _ h => cases h
       | outside _ none | referral _ _ _ _ none | nameError _ _ none | data _ _ _ _ none => simp [h] at none
   | succ n ih =>
     intro QNAME sub chain
@@ -595,6 +823,12 @@ private theorem search_error {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
       cases round zones QTYPE QCLASS (n + 1) QNAME with
       | last _ _ h => cases h
       | outside _ none | referral _ _ _ _ none | nameError _ _ none | data _ _ _ _ none => simp [h] at none
+      | loop other target m found is_target eq again answer_eq =>
+        cases eq
+        right
+        intro i _
+        obtain ⟨y, at_y, r, mem, r_type, r_at⟩ := loop_reach found is_target again i
+        exact ⟨y, at_y, r, sub r (by rw [answer_eq]; exact mem), r_type, r_at⟩
       | alias other target m found is_target eq answer_eq _ error_eq =>
         cases eq
         rw [h] at found
@@ -660,6 +894,7 @@ private theorem followed_of_algorithm {zones : List Zone} (wf : ∀ zone ∈ zon
       exact (class_of_nodeData node (wf _ held.1).CLASS rr mem.1).trans held.2
     | last _ h => simp [no_alias] at h
     | alias _ _ _ h => simp [no_alias] at h
+    | loop _ _ _ h => simp [no_alias] at h
   · exact answer_alias type _ _
 
 /-- A search for the type CNAME follows no alias, so a name error is for its own name and has an empty answer. -/
@@ -673,6 +908,7 @@ private theorem search_nameError_cname {zones : List Zone} {QCLASS : CLASS} {n :
   | referral _ _ _ _ _ _ _ no | data _ _ _ _ _ _ _ no => simp [no] at error
   | last _ h => simp [no_alias] at h
   | alias _ _ _ h => simp [no_alias] at h
+  | loop _ _ _ h => simp [no_alias] at h
 
 /--
 2.1: the response of the name server is a name error exactly when its response to the same question for the QNAME
