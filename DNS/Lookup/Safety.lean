@@ -122,7 +122,9 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
         · next target found =>
           have h := ih_request target STYPE state type ok
           exact ⟨h.1.of_alias wf (cache_alias ok found), h.2⟩
-        · exact ih_ask _ _ _ _ type ok
+        · split
+          · exact ⟨trivial, ok⟩
+          · exact ih_ask _ _ _ _ type ok
     · intro SNAME STYPE SLIST state type ok
       rw [ask.eq_2]
       dsimp only
@@ -146,7 +148,8 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
           | «alias» target answers =>
             have h' := ih_request target STYPE
               { CACHE := { answers := CACHE.add state.CACHE.answers answers, delegations := state.CACHE.delegations },
-                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type (ok.add h.2)
+                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut,
+                dead := state.dead, cut := state.cut } type (ok.add h.2)
             exact ⟨h'.1.of_alias wf h.1, h'.2⟩
           | bizarre => exact ih_ask _ _ _ _ type ok
 

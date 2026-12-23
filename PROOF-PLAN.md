@@ -169,6 +169,20 @@ The top-level statement follows with the level of all the zones, for the two req
   large enough counter (`Sure` at the lower level), and so, by `untainted_request`, with this one.
   `request_honest` keeps `Honest` through a run. The statement and the hypotheses did not change.
 
+- The resolver's algorithm gives its client the records without the duplicates (RFC 2181, 5.5,
+  `Rfc2181.distinct`), whatever the servers send. `algorithm_sound` goes through `distinct`, which keeps an
+  address record for each address.
+
+- A zone of which every name server was tried without a useful response is remembered (RFC 9520, 3.3), and a
+  request for a name in it fails at step 2 with no query. This memory does not depend on the cache or on the
+  counter: `Dead` says that each remembered zone cannot be reached at any level (`Network.ReachableAt`), so no
+  name that the proof counts on is in one, and step 2 of `request_live` never takes the new branch. The resolver
+  remembers a zone only while it knows that SLIST has every address at which it could reach the zone
+  (`State.cut`, `wholeZone`, with the invariant `Whole`): `bestServers_whole` shows this for the SLIST of step 2,
+  and `request_dead` keeps `Dead` through a run. A name server that is dropped because the request for its
+  addresses failed ends the knowledge, since that failure may depend on the cache. `Honest` takes `Dead` of the
+  state as a premise, and `dead_mono` shows that a run forgets no zone.
+
 ## A weaker hypothesis since the proof
 
 `lookup_eq_addresses` now takes `Network.ServesFor db host` in place of `Network.Serves db`: a name server that works

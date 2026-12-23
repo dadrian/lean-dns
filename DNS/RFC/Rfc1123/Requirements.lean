@@ -55,7 +55,12 @@ private theorem run_bounded (SBELT : List Address) (send : Address → Message �
       · simp only; omega
       · split
         · have := ih_request ‹_› STYPE state; omega
-        · have := ih_ask SNAME STYPE (bestServers SBELT state.CACHE SNAME) state; omega
+        · split
+          · simp only; omega
+          · have := ih_ask SNAME STYPE (bestServers SBELT state.CACHE SNAME)
+              { state with cut := wholeZone state.CACHE SNAME }
+            simp only at this
+            omega
     · intro SNAME STYPE SLIST state
       simp only [ask]
       split

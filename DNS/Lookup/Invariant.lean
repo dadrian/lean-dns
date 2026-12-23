@@ -362,7 +362,9 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           have h := ih_request target STYPE state type
             (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv
           exact ⟨h.1, h.2.1, fun plain => absurd ⟨target, cache_alias inv.ok found⟩ plain⟩
-        · exact ih_ask _ _ _ _ type spelled inv (inv.servers net.SBELT SNAME)
+        · split
+          · exact same SNAME state inv
+          · exact ih_ask _ _ _ _ type spelled inv (inv.servers net.SBELT SNAME)
     · intro SNAME STYPE SLIST state type spelled inv servers
       have ne : STYPE ≠ .CNAME := by rcases type with rfl | rfl <;> decide
       have rest_servers : ∀ index host, .server host ∈ SLIST.entries.eraseIdx index → db.IsServer host :=
@@ -395,7 +397,8 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           have complete : Complete db found.CACHE.answers host :=
             complete_of_pair s1.1 s2.1 (fun eq => notA eq) (fun eq => notAAAA eq) h2.2.1
               (fun rrs eq => ((h1.2.2 plain).2 rrs eq).2) (fun rrs eq => ((h2.2.2 plain).2 rrs eq).2)
-          refine Kept.of_later (ih_ask SNAME STYPE _ { found with ranOut := state.ranOut || found.ranOut } type spelled h2.1 ?_)
+          refine Kept.of_later (ih_ask SNAME STYPE _ { found with ranOut := state.ranOut || found.ranOut, cut := state.cut }
+              type spelled h2.1 ?_)
             (fun rr mem => h2.2.1 rr (h1.2.1 rr mem)) (fun _ other half => ?_)
           · intro other mem
             rcases List.mem_append.1 mem with mem | mem
@@ -449,7 +452,8 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have h := ih_request target STYPE
                 { CACHE := { answers := CACHE.add state.CACHE.answers answers,
                              delegations := state.CACHE.delegations },
-                  choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type
+                  choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut,
+                  dead := state.dead, cut := state.cut } type
                 (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv'
               exact ⟨h.1, fun x x_mem => h.2.1 x (mem_add.2 (.inl x_mem)), fun plain => absurd ⟨target, full.1⟩ plain⟩
             | bizarre => exact ih_ask _ _ _ _ type spelled inv (rest_servers _)

@@ -35,7 +35,9 @@ private theorem silent_kept (SBELT : List Address) (send : Address → Message �
       · exact mem
       · split
         · exact ih_request _ _ _ mem
-        · exact ih_ask _ _ _ _ mem
+        · split
+          · exact mem
+          · exact ih_ask _ _ _ _ mem
     · intro SNAME STYPE SLIST state mem
       rw [ask.eq_2]
       dsimp only
@@ -84,7 +86,9 @@ private theorem run_same (SBELT : List Address) {send other : Address → Messag
       · rfl
       · split
         · exact ih_request _ _ _ mem
-        · exact ih_ask _ _ _ _ mem
+        · split
+          · rfl
+          · exact ih_ask _ _ _ _ mem
     · intro SNAME STYPE SLIST state mem
       rw [ask.eq_2, ask.eq_2]
       dsimp only
@@ -170,7 +174,8 @@ theorem failed_remembered (SBELT : List Address) (send : Address → Message →
     ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
       ask SBELT send ids choice counter SNAME STYPE
         { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-        { state with choices := found.choices, silent := found.silent, failed := host :: state.failed } := by
+        { state with choices := found.choices, silent := found.silent, failed := host :: state.failed,
+                     dead := found.dead, cut := none } := by
   rw [ask.eq_2]
   simp only [chosen, new, ↓reduceIte, first, second, unmarked, Bool.or_false, Bool.false_eq_true]
   rcases failure with rfl | rfl
@@ -190,8 +195,40 @@ theorem failed_notAsked (SBELT : List Address) (send : Address → Message → O
     ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
       ask SBELT send ids choice counter SNAME STYPE
         { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-        { state with choices := state.choices + 1 } := by
+        { state with choices := state.choices + 1, cut := none } := by
   rw [ask.eq_2]
   simp only [chosen, known, ↓reduceIte]
+
+/--
+3.3: a zone whose name servers all failed is remembered. When no name server is left in SLIST at step 3, and the
+resolver knows that it has tried every name server of the zone (`State.cut`), the request fails and the zone is
+among those that the resolver remembers (`State.dead`). `State.cut` has the zone if step 2 gave SLIST from a
+delegation with every address that the resolver could learn, and no name server was dropped since because its
+addresses were not found.
+-/
+theorem dead_remembered (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
+    (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {zone : Name}
+    (tried : SLIST.entries = []) (whole : state.cut = some zone) :
+    ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
+      (.failure, { state with dead := zone :: state.dead }) := by
+  rw [ask.eq_2]
+  simp [tried, whole]
+
+/--
+3.3: no query is sent for a name in a zone whose name servers all failed, also not to the name servers of its
+parent zone and of the other zones above it. When the cache has neither the data nor an alias for SNAME, and SNAME
+is in a zone that the resolver remembers (`State.dead`), the request fails at step 2 and leaves the state as it
+was: no name server is chosen and nothing is sent.
+-/
+theorem dead_notAsked (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
+    (counter : Nat) (SNAME : Name) (STYPE : TYPE) (state : State) {zone : Name}
+    (noData : ((state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).filter (·.TYPE = STYPE)) = [])
+    (noAlias : (state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).findSome? CNAME? = none)
+    (dead : zone ∈ state.dead) (below : IsSubdomain SNAME zone) :
+    request SBELT send ids choice (counter + 1) SNAME STYPE state = (.failure, state) := by
+  have any : (state.dead.any fun zone => IsSubdomain SNAME zone) = true :=
+    List.any_eq_true.2 ⟨zone, dead, decide_eq_true below⟩
+  rw [request.eq_2]
+  simp only [noData, noAlias, any, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
 
 end DNS.RFC.Rfc9520
