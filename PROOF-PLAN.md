@@ -142,6 +142,10 @@ The top-level statement follows with the level of all the zones, for the two req
   and the alias case of `analyze_respond`, as said above. The statement and the hypotheses did not change, and the
   later parts of the proof needed no change.
 
+- A truncated response is ignored (RFC 1035, 7.4, and RFC 2181, 9): step 4 of the resolver takes a response with
+  TC as 4d. No name server of the model sets TC, so only the case analyses of `analyze_answer` and `analyze_alias`
+  got a case more.
+
 ## Not decided here
 
 One change to the algorithms is under discussion elsewhere: caching only the records at SNAME in step 4c (RFC

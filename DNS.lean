@@ -5,6 +5,7 @@ import DNS.RFC.Rfc1035
 import DNS.RFC.Rfc1035.Message
 import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
+import DNS.RFC.Rfc1035.Requirements
 import DNS.RFC.Rfc2308.Requirements
 import DNS.RFC.Rfc3596
 import DNS.RFC.Rfc4343

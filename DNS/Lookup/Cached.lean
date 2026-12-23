@@ -174,6 +174,8 @@ theorem analyze_answer {SNAME : Name} {STYPE : TYPE} {count : Int} {query respon
   dsimp only at h
   split at h
   · cases h
+  split at h
+  · cases h
   · split at h
     · split at h
       · cases h
@@ -208,6 +210,8 @@ theorem analyze_alias {SNAME : Name} {STYPE : TYPE} {count : Int} {query respons
     answers = response.Answer.filter (·.CLASS = .IN) ∧ ∃ rr ∈ answers, CNAME? rr = some target := by
   unfold analyze at h
   dsimp only at h
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h

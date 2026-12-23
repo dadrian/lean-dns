@@ -74,7 +74,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 7.2	elsewhere		RFC 1034, 5.3.3: Resolver.bestServers fills SLIST, and an address is not selected again. Times and histories are guidance.
 7.2	omitted		To go back to an ancestor zone if the only servers are those that would look up their own addresses. The text expects this when records expire or a search for NS records is cached, and nothing expires during a request in RFC 1034, 5.3.3. Requests that need each other in a circle end by the counter of 7.1.
 7.3	elsewhere		RFC 1034, 5.3.3: Resolver.analyze matches a response to a query by its ID and question. That long TTLs are limited is optional.
-7.4	not met		A set from a truncated response should not be cached. Resolver.analyze, of RFC 1034, 5.3.3, does not look at TC, and gives the records of such a response to be cached. No name server of the model truncates a response.	Rfc2181:5.4
+7.4	required	truncated_notCached	A set from a truncated response should not be cached; this is read as a requirement. Resolver.analyze, of RFC 1034, 5.3.3, takes a response with TC as 4d: nothing of it is used or cached, as RFC 2181, 9, says, and the resolver goes on with the other addresses, since it has no other way to ask the same server. No name server of the model truncates a response.	Rfc2181:5.4
 7.4	pending		That the result of a query whose QNAME contains the label "*" is not cached, if it might be used to construct wildcards. That sets of records are never combined is in RFC 2181, 5.4.
 8	omitted		Mail is outside the scope: see TYPE.
 8.1	omitted		Mail is outside the scope: see TYPE.

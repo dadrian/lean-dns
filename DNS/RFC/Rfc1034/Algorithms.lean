@@ -250,6 +250,9 @@ def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Messag
   let header := response.Header
   -- 4d. The response does not match the query that was sent.
   if header.ID ≠ query.Header.ID ∨ header.QR = false ∨ response.Question ≠ query.Question then .bizarre
+  -- 4d. A truncated response may have a part of a set of records, so nothing of it is used or cached (RFC 1035,
+  -- 7.4, and RFC 2181, 9). The resolver has no other way to ask the same server, so it goes on with the others.
+  else if header.TC then .bizarre
   else if header.AA then
     match header.RCODE with
     -- 4a. A name error from an authoritative server.
