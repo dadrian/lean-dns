@@ -22,6 +22,7 @@ import DNS.RFC.Rfc8020
 import DNS.RFC.Rfc9471
 import DNS.RFC.Rfc9471.Requirements
 import DNS.RFC.Rfc9471.Examples
+import DNS.RFC.Rfc9619
 import DNS.Host
 import DNS.Example
 import DNS.Lookup.Names
