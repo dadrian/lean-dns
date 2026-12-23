@@ -3,18 +3,22 @@
 The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
 needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
-**State: the data, the messages and the two algorithms, without the proof.** Names, resource records and zones are
-transcribed, with what the RFCs require of the records in a zone, and so are the name server's algorithm and the
-resolver's. The octets of a message are too, with compressed names, and the same octets are proved to be at most one
-message. So are the ranking of received data and the forms of a negative answer, which the two algorithms do not use
-yet. The top-level statement is written over the algorithms, with its hypotheses, and is not proved: it is the one
-declaration of 191 that rests on `sorry`.
+**State: the data, the messages, the two algorithms, and the proof of the top-level statement.** Names, resource
+records and zones are transcribed, with what the RFCs require of the records in a zone, and so are the name
+server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
+are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
+the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
+is proved: none of the 407 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
+finds exactly the addresses that the zones give, and `algorithm_live` in
+[DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
 ## The top-level statement
 
-[DNS/Host.lean](DNS/Host.lean) states what the model is meant to add up to:
+[DNS/Host.lean](DNS/Host.lean) defines what the model is meant to add up to, and [DNS/Lookup.lean](DNS/Lookup.lean)
+states and proves it:
 
 ```lean
 theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
@@ -53,8 +57,10 @@ the clause table of RFC 1034 records each place where that goes beyond the text 
 ```
 DNS/
   Basic.lean          types that several documents define together
-  Host.lean           ours: the top-level statement
+  Host.lean           ours: the definitions and hypotheses of the top-level statement
+  Lookup.lean         ours: the top-level statement and its proof, from the lemmas of Lookup/
   Example.lean        ours: a database and a network that meet its hypotheses
+  Lookup/             ours: the lemmas of the proof of the top-level statement, by the parts of PROOF-PLAN.md
   RFC/
     Rfc1034.lean      one module for each RFC, to follow the order of its text
     Rfc1034/

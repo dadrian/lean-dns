@@ -1,0 +1,143 @@
+# Plan of the proof of `lookup_eq_addresses`
+
+This describes the proof of the top-level statement, whose definitions are in [DNS/Host.lean](DNS/Host.lean). The
+statement and the last step are in [DNS/Lookup.lean](DNS/Lookup.lean), and the lemmas are under `DNS/Lookup`. The
+document began as the plan and keeps its five parts.
+
+**State: all five parts are proved, and the theorem with them.** No declaration rests on `sorry`, and
+`#print axioms DNS.lookup_eq_addresses` shows only `propext`, `Classical.choice` and `Quot.sound`. The statement is
+the one that was in `DNS/Host.lean`, unchanged, and no definition, hypothesis or algorithm was changed for the proof.
+The theorem moved to `DNS/Lookup.lean` because Lean needs it after its lemmas, which import `DNS/Host.lean`.
+
+## The shape of the proof
+
+The statement has two halves, which are proved apart.
+
+- **Safety**, for every limit and every choice: a request that does not fail returns the truth. This needs no
+  hypothesis on which name servers work, only that each is honest (`Network.send`) and holds zones of the
+  database (`Serves.only`).
+- **Liveness**, for a limit that is large enough: the request does not fail. This is where `Network.Reachable`,
+  `Database.Offers` and the counter of RFC 1035, 7.1, come in.
+
+### Part 1. Names and zones (proved: `DNS/Lookup/Names.lean`, `DNS/Lookup/Zones.lean`)
+
+- `IsSubdomain` is a preorder that is total on the domains of one name, and `ancestors` lists them from the name
+  up to the root (`ancestors_split`, `exists_mem_ancestors`).
+- The way down the delegations to a name is one line of zones. `Database.WellFormed.cut_above`: of two zones of
+  which one is in the domain of the other, the upper one has a cut above the lower one. So every zone above a
+  name is on the way to it (`WellFormed.reaches`), and a name has at most one authoritative zone
+  (`WellFormed.authority_unique`).
+- A name is an alias for at most one name (`alias_unique`), an alias has the addresses of its canonical name
+  (`hasAddress_of_alias`), and a name that is no alias has the addresses in the records that its authoritative
+  zone gives (`hasAddress_iff_gives`).
+- `HasAddress`, `IsAlias`, `IsAuthority` and `Zone.Gives` do not depend on the case of the name.
+
+### Part 2. The name server (proved: `DNS/Lookup/NameServer.lean`)
+
+`search_spec`: whatever zones of a well-formed database a name server holds, steps 2 to 4 of RFC 1034, 4.3.2,
+find one of four things for a name: nothing with authority (a referral, or no zone); that the authoritative
+zone gives nothing (the name error); a CNAME record of the database, followed by what is found for the canonical
+name (`Chain`); or exactly the records of the type that the authoritative zone gives (`DataAt`). Step 3c is
+shown to compute the closest encloser and the source of synthesis of RFC 4592 (`sourceOfSynthesis_eq_some`).
+
+### Part 3. What the resolver makes of a response (proved: `DNS/Lookup/Response.lean`)
+
+`analyze_honest`: for `response = NameServer.algorithm zones (query SNAME STYPE n)` with STYPE one of A and AAAA,
+from `search_spec` by cases on `analyze`:
+
+- `.answer (.data rrs) _`: the addresses in `rrs` are exactly the addresses of SNAME of that type.
+- `.answer .nameError _`: SNAME has no address.
+- `.alias target _`: SNAME is an alias for `target`. This uses `noLoop`: no later record of the answer is at
+  SNAME again.
+- in both, every record to be cached is true (`CacheOK` below).
+- a failure response (`Rfc1035.Failure.response`) is `.bizarre`.
+
+### Part 4. Safety of the resolver (proved: `DNS/Lookup/Safety.lean`)
+
+The invariant on the cache, `CacheOK answers`: each record of `answers` in the Internet class is either a CNAME
+record whose owner is an alias for its target, or one of the records that the authoritative zone gives for its
+owner, which is no alias, together with all the records of the same type that this zone gives for the owner.
+Only `answers` matters: a wrong or missing delegation can only lead the resolver to another honest name server.
+
+`request_safe`, by induction on the counter, for `request` and `ask` together: from a cache that is `CacheOK`,
+the cache stays `CacheOK`, and a result that is not `.failure` is the truth for SNAME and STYPE (`ResultOK`).
+Step 1 of the resolver is where the completeness in `CacheOK` is used.
+
+`lookup_sound` follows: if `lookup net limit choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
+Its hypotheses are `Database.WellFormed` and `Serves.only` alone.
+
+### Part 5. Liveness (proved: `Levels`, `Referral`, `Bounds`, `Cached`, `Invariant`, `Servers`, `Liveness`)
+
+`algorithm_live`: there is a limit from which the resolver's algorithm for the A or the AAAA records of a name does
+not fail, whatever the resolver chooses.
+
+Levels (`Levels.lean`). `Network.Reachable` is inductive, so each zone is reached within a level
+(`Network.ReachableAt`): the root at every level, and a zone reached through the name server `host` at the level
+above that of its parent and, if the parent has no address for `host`, of the zones on the way to `host`. A name
+is *within* a level if all zones on the way to it are (`WayWithin`). All zones are within one level
+(`Serves.level`).
+
+What a response adds (`Referral.lean`, `Bounds.lean`, `Cached.lean`). A referral holds the NS records of a cut and,
+zone by zone, all the addresses that the name server has for their name servers; step 4 makes a delegation of it
+exactly when the cut is closer than SLIST (`analyze_algorithm`). The records of an answer are records of the zones,
+with their owners or with a name that a request can be for (`search_universe`), which makes the cache finite. The
+answer for a name that is no alias is no longer than the zones (`search_plain`). An alias chain is no longer than
+the number of CNAME records (`WellFormed.aliasDepth`, from `noLoop` by pigeonhole).
+
+The invariant on the cache (`Invariant.lean`), `Inv`: the answers are true and none is an NS record; no record is
+there twice, and each is one that the zones can give; an NS record among the delegations is one of a cut of a zone,
+with all the NS records of that cut and an address for each of its name servers for which the zone has one; and if
+the delegations have an address for a name server, they have each address that `Database.Offers` speaks of.
+`request_keeps`: `request` and `ask` keep it, for every limit and choice, and for a name that is no alias a name
+for which the cache has some addresses and not all afterwards (`Half`) was so before or is the name itself.
+
+A good SLIST (`Servers.lean`). `bestServers_good`: from a cache with the invariant, for a name within level `m`,
+step 2 gives an SLIST for a zone on the way to the name that has an address at which a name server works for the
+zone, or the name of such a name server, which is then within a level below `m`. This needs `Cond m`: no name that
+is `Half` in the cache is within a level below `m`. Two zones with a cut at the same name are one zone
+(`cut_parent`).
+
+The induction (`Liveness.lean`). `request_live`, by induction on the counter for `request` and `ask` together, at
+a level `m`, given a limit that is enough at the lower levels: the request does not fail if the counter has that
+limit and a measure of the request's own work. The measure counts the aliases left, the labels that the name has
+more than the zone of SLIST, and the weight of SLIST, in which a name server without an address counts for more
+than the addresses that two requests can return. So each step lowers it: an address is tried and dropped, a name
+server is replaced by its addresses or dropped, a delegation is closer to the name, an alias is one step along the
+chain. `sure_exists` then gives a limit for every level, and the limit does not depend on the choices.
+
+- The good entry of SLIST is never lost. An address at which a name server works for the zone gets an answer, an
+  alias or a closer delegation. For a name server without an address whose requests must succeed, they do, by the
+  lower levels, with the counter that is left.
+- A nested request that is not needed may fail or succeed. If it fails the cache is restored, and if both succeed
+  the name has all its addresses, so `Cond m` is kept in both cases.
+- The step that the algorithm's author flagged: during the AAAA request for a name server `h`, the cache has the
+  A records of `h` alone. This is harmless. The AAAA request is taken at the least level of `h`, and a zone that
+  it needs is within that level, so it cannot have `h` as its chosen name server without glue: that would put `h`
+  within a lower level.
+- One case was not in the plan. Step 4c may cache address records at the end of an alias chain, for a name that
+  then is `Half`. In that case the chain was received whole, and step 1 answers from the cache without asking
+  again (`analyze_alias_leads`, `request_leads`).
+
+The top-level statement follows with the level of all the zones, for the two requests of `lookup`.
+
+## What was checked before proving
+
+- By hand, each place where the hypotheses are used, looking for a network that meets them and on which some
+  choice makes the lookup fail or return a wrong address. None was found. The attempts are the scenarios that
+  part 5 answers: address records of one type cached alone, glue that leaves addresses out, circles among the
+  names of name servers, name servers that hold other zones than the one they are listed for.
+- By search: a version of `request` and `ask` that follows every choice (it reuses `analyze`, `bestServers` and
+  the name server as they are) was run on seven small networks with wildcards, aliases across zones, circles,
+  dead and lame servers and addresses of both types. With a limit of 20 and of 30 every choice gives the right
+  addresses on the networks that meet the hypotheses, and on two networks that break one hypothesis each the
+  search finds choices that fail. The program is not in the repository. This was evidence before the proof: the
+  hypotheses of those networks were checked by hand.
+
+## Not decided here
+
+The proof needed no change to a definition, a hypothesis or an algorithm.
+
+Two changes to the algorithms are under discussion elsewhere (the name error at the end of an alias chain, RFC
+6604, and caching only the records at SNAME in step 4c, RFC 2181, 5.4.1). The first would change the second case
+of `search_spec` and the alias case of `analyze_respond`. The second would shorten `Chain.cacheOK`, change the
+alias case of `request_safe`, and remove the case of an alias chain received whole from `request_live`.
