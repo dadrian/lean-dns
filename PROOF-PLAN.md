@@ -77,7 +77,7 @@ Levels (`Levels.lean`). `Network.Reachable` is inductive, so each zone is reache
 (`Network.ReachableAt`): the root at every level, and a zone reached through the name server `host` at the level
 above that of its parent and, if the parent has no address for `host`, of the zones on the way to `host`. A name
 is *within* a level if all zones on the way to it are (`WayWithin`). All zones are within one level
-(`Serves.level`).
+(`Serves.level`), and so are the zones that a lookup needs (`Database.Needs`), which is what `algorithm_live` uses.
 
 What a response adds (`Referral.lean`, `Bounds.lean`, `Cached.lean`). A referral holds the NS records of a cut and,
 zone by zone, all the addresses that the name server has for their name servers; step 4 makes a delegation of it
@@ -150,3 +150,12 @@ The top-level statement follows with the level of all the zones, for the two req
   itself. `analyze_alias` says so, and the alias case of `analyze_respond` keeps the CNAME record alone. The case
   of an alias chain received whole is gone from `request_live`, with `Leads`, `request_leads` and
   `analyze_alias_leads`: no name can get a part of its addresses from step 4c any more.
+
+## A weaker hypothesis since the proof
+
+`lookup_eq_addresses` now takes `Network.ServesFor db host` in place of `Network.Serves db`: a name server that works
+is asked only for the zones that a lookup of the host needs (RFC 1123, 6.1.3.7). The proof needed almost no change:
+`request_live` was already stated for a set of names that is closed under aliases and whose ways are within the
+level, and it used of `Serves` only that no name server holds a zone outside the database. `algorithm_live` takes
+for these names those whose needs are among the needs of the host. The statement with `Network.Serves` follows
+(`lookup_eq_addresses_of_serves`).

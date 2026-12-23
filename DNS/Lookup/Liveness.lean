@@ -128,7 +128,8 @@ def Sure (net : Network) (db : Database) (top : Name) (level enough : Nat) : Pro
 that and the measure of the request's own work. `names` are the names that the request may come to: the name and
 those that its aliases lead to. The way to each is within the level.
 -/
-theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serves : net.Serves db) (top : Name)
+theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name)
     {level before : Nat} (prev : ∀ k, k < level → Sure net db top k before) (names : Name → Prop)
     (closed : ∀ a b, names a → db.IsAlias a b → names b) (ways : ∀ a, names a → net.WayWithin db level a)
     (choice : Choice) (counter : Nat) :
@@ -203,8 +204,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
         have server : db.IsServer host := servers host (List.mem_of_getElem? at_index)
         have plain := server.not_alias wf
         have weight_eq := weight_erase (bound := db.resultBound top) at_index
-        have keeps := request_keeps wf serves.only top choice counter
-        have safe := request_safe wf serves.only choice counter
+        have keeps := request_keeps wf only top choice counter
+        have safe := request_safe wf only choice counter
         have h1 := keeps.1 host .A { CACHE := state.CACHE, choices := state.choices + 1 } (.inl rfl)
           (server.spelled top) inv
         have s1 := safe.1 host .A { CACHE := state.CACHE, choices := state.choices + 1 } (.inl rfl) inv.ok
@@ -354,7 +355,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
           cases silent
         · next response sent =>
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases sent
-          · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => serves.only address z ⟨zones, running, mem⟩
+          · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
             have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
               SNAME spelled
@@ -419,16 +420,17 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
 /-! ## A limit that is enough -/
 
 /-- For each level there is a limit that is enough at all the lower levels. -/
-theorem sure_exists {db : Database} {net : Network} (wf : db.WellFormed) (serves : net.Serves db) (top : Name) :
+theorem sure_exists {db : Database} {net : Network} (wf : db.WellFormed)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name) :
     ∀ level, ∃ enough, ∀ k, k < level → Sure net db top k enough
   | 0 => ⟨0, fun k lt => absurd lt (Nat.not_lt_zero k)⟩
   | level + 1 => by
-    obtain ⟨before, prev⟩ := sure_exists wf serves top level
+    obtain ⟨before, prev⟩ := sure_exists wf only top level
     refine ⟨before + ((db.records.filterMap CNAME?).length + 1) * net.perAlias db top, fun k lt => ?_⟩
     intro counter choice host STYPE state type server way inv cond enough
     by_cases eq : k = level
     · subst eq
-      refine (request_live wf serves top prev (· = host) (fun a b named isAlias => ?_) (fun a named => ?_) choice
+      refine (request_live wf only top prev (· = host) (fun a b named isAlias => ?_) (fun a named => ?_) choice
         counter).1 host STYPE state _ type rfl (server.spelled top) inv cond (wf.aliasDepth host) enough
       · subst named
         exact absurd ⟨b, isAlias⟩ (server.not_alias wf)
@@ -437,19 +439,24 @@ theorem sure_exists {db : Database} {net : Network} (wf : db.WellFormed) (serves
     · exact prev k (by omega) counter choice host STYPE state type server way inv cond (by omega)
 
 /--
-**Liveness.** If the zones are well formed and the name servers serve them, the resolver's algorithm for the
-addresses of a name does not fail when the limit on its work is large enough, whatever the resolver chooses.
+**Liveness.** If the zones are well formed and the name servers serve them as far as a lookup of the name needs,
+the resolver's algorithm for the addresses of the name does not fail when the limit on its work is large enough,
+whatever the resolver chooses.
 -/
-theorem algorithm_live {db : Database} {net : Network} (wf : db.WellFormed) (serves : net.Serves db)
-    (host : Name) :
+theorem algorithm_live {db : Database} {net : Network} (wf : db.WellFormed) {host : Name}
+    (serves : net.ServesFor db host) :
     ∃ enough, ∀ limit, enough ≤ limit → ∀ (choice : Choice) (STYPE : TYPE), STYPE = .A ∨ STYPE = .AAAA →
       Resolver.algorithm net.SBELT net.send limit choice host STYPE ≠ none := by
-  obtain ⟨level, all⟩ := serves.level
-  obtain ⟨before, prev⟩ := sure_exists wf serves host level
+  obtain ⟨level, all⟩ := Network.ReachableAt.uniform db.zones (db.Needs host)
+    fun zone _ needs => (serves.reachable zone needs).level
+  obtain ⟨before, prev⟩ := sure_exists wf serves.only host level
   refine ⟨before + ((db.records.filterMap CNAME?).length + 1) * net.perAlias db host, ?_⟩
   intro limit enough choice STYPE type
-  have live := (request_live wf serves host prev (fun _ => True) (fun _ _ _ _ => trivial)
-    (fun a _ zone reaches => all zone reaches.mem) choice limit).1 host STYPE {} _ type trivial
+  -- The names that the request may come to are those whose needs are among the needs of the host.
+  have live := (request_live wf serves.only host prev (fun a => ∀ zone, db.Needs a zone → db.Needs host zone)
+    (fun a b named isAlias zone needs => named zone (.alias isAlias needs))
+    (fun a named zone reaches => all zone reaches.mem (named zone (.way reaches))) choice limit).1 host STYPE {} _
+    type (fun _ needs => needs)
     List.mem_cons_self (Inv.empty db host) (fun other half => by
       obtain ⟨⟨_, mem, -⟩, -⟩ := half
       cases mem) (wf.aliasDepth host) enough

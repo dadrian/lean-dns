@@ -12,8 +12,9 @@ that they are listed for.
 
 The statement, `lookup_eq_addresses`, is in `DNS/Lookup.lean` with its proof. The two algorithms that it speaks of
 are transcribed in `DNS/RFC/Rfc1034/Algorithms.lean`. The hypotheses were reasoned by hand from the texts, and the
-proof shows that they are enough. `DNS/Example.lean` shows that they can be met, and runs one lookup. They hold of the whole database,
-which is provisional: a later statement may ask only for what a lookup of the host touches.
+proof shows that they are enough. `DNS/Example.lean` shows that they can be met, and runs one lookup. The hypothesis on the
+zones holds of the whole database. The hypothesis on the name servers, `Network.ServesFor`, asks only for what a lookup
+of the host needs.
 
 ## What the algorithms must do
 
@@ -209,6 +210,26 @@ structure Network.Serves (net : Network) (db : Database) : Prop where
   only : ∀ a zone, net.Holds a zone → zone ∈ db.zones
   /-- At least one name server works for each zone, where the resolver can reach it. -/
   reachable : ∀ zone ∈ db.zones, net.Reachable db zone
+
+/--
+The zones that a lookup of `host` needs: those on the way down the delegations to it and, if it is an alias, those
+that a lookup of its canonical name needs. The zones on the way to a name server without glue are not listed here:
+`Network.Reachable` asks for them.
+-/
+inductive Database.Needs (db : Database) : Name → Zone → Prop
+  | way {host zone} : db.Reaches host zone → db.Needs host zone
+  | alias {host target zone} : db.IsAlias host target → db.Needs target zone → db.Needs host zone
+
+/--
+The name servers serve the zones of the database as far as a lookup of `host` needs: as `Network.Serves`, but the
+resolver must be able to reach a name server that works only for the zones that the lookup needs. The other zones
+may have no name server that works (RFC 1123, 6.1.3.7).
+-/
+structure Network.ServesFor (net : Network) (db : Database) (host : Name) : Prop where
+  /-- No name server holds a zone that is not in the database, such as an old copy. -/
+  only : ∀ a zone, net.Holds a zone → zone ∈ db.zones
+  /-- At least one name server works for each zone that the lookup needs, where the resolver can reach it. -/
+  reachable : ∀ zone, db.Needs host zone → net.Reachable db zone
 
 /-!
 ## The top-level statement

@@ -21,13 +21,13 @@ finds exactly the addresses that the zones give, and `algorithm_live` in
 states and proves it:
 
 ```lean
-theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
-    (host : Name) :
+theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
+    (serves : net.ServesFor db host) :
     ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
       ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
 ```
 
-If the zones are well formed and the name servers serve them, a lookup of a host's addresses finds exactly the
+If the zones are well formed and the name servers serve them as far as the lookup needs, a lookup of a host's addresses finds exactly the
 addresses that the zones give for the host, whatever the resolver chooses on the way, provided that the limit on
 its work is large enough: there is a number, which does not depend on the choices, from which every limit is
 enough. Some name servers may be broken: down, silent, failing, or without the zone they are listed for. None
@@ -42,8 +42,11 @@ gives wrong data.
 - `Database.WellFormed` is the hypothesis on the zones. Glue may be any subset of a name server's addresses. Zones
   may need each other's name servers in a circle: a request for the address of a name server starts with a lower
   counter, so the requests on a circle run out. A loop of aliases is ruled out.
-- `Network.Serves` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
-  each zone the resolver can reach at least one that works.
+- `Network.ServesFor` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
+  each zone that a lookup of the host needs (`Database.Needs`) the resolver can reach at least one that works. These
+  are the zones on the way down to the host and to the names that it is an alias for, and `Network.Reachable` adds
+  those on the way to a name server without glue. The name servers of the other zones may all be down (RFC 1123,
+  6.1.3.7). `Network.Serves` asks this of every zone, and `lookup_eq_addresses_of_serves` is the statement with it.
 
 The hypotheses were reasoned by hand from the texts, and that they are enough is not tested. They do not contradict
 each other: [DNS/Example.lean](DNS/Example.lean) proves them of a small database with a wildcard alias and
