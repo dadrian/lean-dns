@@ -163,7 +163,15 @@ theorem algorithm_sound {db : Database} {net : Network} (wf : db.WellFormed)
   cases result with
   | data found =>
     cases h
-    exact safe a
+    refine Iff.trans ⟨fun ⟨rr, mem, address⟩ => ⟨rr, Rfc2181.mem_of_mem_distinct mem, address⟩, ?_⟩ (safe a)
+    rintro ⟨rr, mem, address⟩
+    obtain ⟨kept, kept_mem, same⟩ := Rfc2181.exists_mem_distinct mem
+    refine ⟨kept, kept_mem, ?_⟩
+    rcases same with rfl | ⟨-, -, -, same⟩
+    · exact address
+    · obtain ⟨_, c1, _, d1⟩ := kept
+      obtain ⟨_, c2, _, d2⟩ := rr
+      cases d1 <;> cases d2 <;> simp_all [RR.address?, Rfc2181.SameData]
   | nameError =>
     cases h
     exact ⟨fun ⟨_, mem, _⟩ => absurd mem List.not_mem_nil, fun ⟨has, _⟩ => absurd has (safe a)⟩

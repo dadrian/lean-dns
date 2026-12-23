@@ -100,4 +100,21 @@ theorem answer_aliasOnce (zones : List Zone) (query : Message) (type : query.Que
   · exact .nil
   · exact search_aliasOnce zones type _ _ _
 
+/--
+5.5, for the receiver: the resolver gives its client no record twice, whatever the servers send. A response may
+repeat a record, though the clause forbids it to the sender, and two responses may give the same record. The
+resolver's algorithm (`Resolver.algorithm`, of RFC 1034, 5.3.3) returns the records without the duplicates
+(`distinct`), for every `send`: nothing is assumed of the servers or of the zones.
+-/
+theorem resolver_noDuplicates (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat)
+    (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) {rrs : List RR}
+    (h : Resolver.algorithm SBELT send limit ids choice SNAME STYPE = some rrs) : NoDuplicates rrs := by
+  unfold Resolver.algorithm at h
+  split at h
+  · cases h
+    exact distinct_noDuplicates _
+  · cases h
+    exact .nil
+  · cases h
+
 end DNS.RFC.Rfc2181

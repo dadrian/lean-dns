@@ -453,7 +453,8 @@ def algorithm (SBELT : List Address) (send : Address → Message → Option Mess
     (choice : Choice)
     (SNAME : Name) (STYPE : TYPE) : Option (List RR) :=
   match result SBELT send limit ids choice SNAME STYPE with
-  | .data rrs => some rrs
+  -- A record that the servers gave twice is given to the client once (RFC 2181, 5.5).
+  | .data rrs => some (Rfc2181.distinct rrs)
   | .nameError => some []
   | .failure => none
 
