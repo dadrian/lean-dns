@@ -80,4 +80,42 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
   rw [count_eq, search]
   simp only [nearest, no_cut, missing, ↓reduceIte, source_eq, Option.bind_some, any, type, found, target_eq]
 
+/--
+4.9: if the source of synthesis is an empty non-terminal, the response is one of no error with no data: for a QNAME
+that does not exist in the zone, whose source of synthesis exists and owns no record, the name server answers with
+the RCODE zero and an empty answer section, and not with a name error.
+
+`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c.
+-/
+theorem emptyNonTerminal_noData {zones : List Zone} (query : Message) (opcode : query.Header.OPCODE = .QUERY)
+    {zone : Zone} (nearest : nearestZone zones query.Question.QCLASS query.Question.QNAME = some zone)
+    (authority : Zone.IsAuthoritativeFor zone query.Question.QNAME)
+    (missing : ¬ Zone.Exists zone query.Question.QNAME) {source : Name}
+    (is_source : Zone.IsSourceOfSynthesis zone query.Question.QNAME source) (present : Zone.Exists zone source)
+    (empty : ∀ rr ∈ zone.RRs, ¬ rr.NAME ≈ source) :
+    (algorithm zones query).Header.RCODE = .NoError ∧ (algorithm zones query).Answer = [] := by
+  have no_cut : ((ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name) = none := by
+    cases h : (ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name with
+    | none => rfl
+    | some cut =>
+      obtain ⟨is_cut, below⟩ := cut_eq_some h
+      exact absurd below ((Zone.isAuthoritativeFor_iff.1 authority).2 cut is_cut)
+  obtain ⟨s, source_eq⟩ : ∃ s, sourceOfSynthesis zone query.Question.QNAME = some s := by
+    cases h : sourceOfSynthesis zone query.Question.QNAME with
+    | none => exact absurd is_source (sourceOfSynthesis_eq_none h _)
+    | some s => exact ⟨s, rfl⟩
+  have at_s : Rfc4343.foldName source = s := (sourceOfSynthesis_eq_some source_eq source).1 is_source
+  obtain ⟨below, below_mem, sub⟩ := present.2
+  have any : (zone.RRs.any fun rr => s <:+ Rfc4343.foldName rr.NAME) = true :=
+    List.any_eq_true.2 ⟨below, below_mem, decide_eq_true (at_s ▸ sub)⟩
+  have ex : ∃ x, x ∈ zone.RRs ∧ s <:+ Rfc4343.foldName x.NAME := ⟨below, below_mem, at_s ▸ sub⟩
+  have no_data : (zone.RRs.filter fun rr => Rfc4343.foldName rr.NAME = s) = [] :=
+    List.filter_eq_nil_iff.2 fun rr mem => by
+      simpa using fun eq => empty rr mem (eq.trans at_s.symm)
+  unfold algorithm
+  simp only [opcode, ne_eq, not_true_eq_false, ↓reduceIte]
+  cases (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) <;>
+    (rw [search]
+     simp [nearest, no_cut, missing, source_eq, ex, no_data])
+
 end DNS.RFC.Rfc4592
