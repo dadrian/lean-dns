@@ -5,6 +5,8 @@ import DNS.RFC.Rfc1034.Algorithms
 import DNS.RFC.Rfc1034.Scenario
 import DNS.RFC.Rfc1035
 import DNS.RFC.Rfc1035.Message
+import DNS.RFC.Rfc1123
+import DNS.RFC.Rfc1123.Requirements
 import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc2308.Requirements
