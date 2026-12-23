@@ -23,16 +23,50 @@ theorem mem_heldBy {QCLASS : CLASS} {host : Name} {zone : Zone} {rr : RR} :
 
 theorem addresses_eq (zones : List Zone) (QCLASS : CLASS) (host : Name) :
     addresses zones QCLASS host =
-      if (zones.flatMap fun zone =>
+      once (if (zones.flatMap fun zone =>
           if Zone.IsAuthoritativeFor zone host then heldBy QCLASS host zone else []).isEmpty then
         zones.flatMap (heldBy QCLASS host)
-      else zones.flatMap fun zone => if Zone.IsAuthoritativeFor zone host then heldBy QCLASS host zone else [] :=
+      else zones.flatMap fun zone => if Zone.IsAuthoritativeFor zone host then heldBy QCLASS host zone else []) :=
   rfl
+
+/-- A record that is kept once is one of the records. -/
+theorem mem_of_mem_once {rrs : List RR} {rr : RR} (mem : rr ∈ once rrs) : rr ∈ rrs := by
+  induction rrs with
+  | nil => cases mem
+  | cons head rest ih =>
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih (List.mem_filter.1 mem).1)
+
+/-- Of each record, one with its name and address is kept. -/
+theorem exists_mem_once {rrs : List RR} {rr : RR} (mem : rr ∈ rrs) :
+    ∃ kept ∈ once rrs, kept.NAME ≈ rr.NAME ∧ kept.address? = rr.address? := by
+  induction rrs with
+  | nil => cases mem
+  | cons head rest ih =>
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact ⟨rr, List.mem_cons_self, Setoid.refl _, rfl⟩
+    · obtain ⟨kept, kept_mem, name, address⟩ := ih mem
+      by_cases same : kept.NAME ≈ head.NAME ∧ kept.address? = head.address?
+      · exact ⟨head, List.mem_cons_self, Setoid.trans (Setoid.symm same.1) name, same.2.symm.trans address⟩
+      · exact ⟨kept, List.mem_cons_of_mem _ (List.mem_filter.2 ⟨kept_mem, decide_eq_true same⟩), name, address⟩
+
+/-- No two of the records that are kept have the same name and address. -/
+theorem once_pairwise (rrs : List RR) :
+    (once rrs).Pairwise fun a b => ¬ (a.NAME ≈ b.NAME ∧ a.address? = b.address?) := by
+  induction rrs with
+  | nil => exact .nil
+  | cons head rest ih =>
+    refine List.Pairwise.cons (fun other mem same => ?_) (ih.filter _)
+    have := (List.mem_filter.1 mem).2
+    simp only [decide_not, Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not] at this
+    exact this ⟨Setoid.symm same.1, same.2.symm⟩
 
 /-- Each address that the name server adds is an address record for the name in a zone that it holds. -/
 theorem mem_addresses {zones : List Zone} {QCLASS : CLASS} {host : Name} {rr : RR}
     (mem : rr ∈ addresses zones QCLASS host) : ∃ zone ∈ zones, rr ∈ heldBy QCLASS host zone := by
   rw [addresses_eq] at mem
+  replace mem := mem_of_mem_once mem
   split at mem
   · exact List.mem_flatMap.1 mem
   · obtain ⟨zone, zone_mem, mem⟩ := List.mem_flatMap.1 mem
@@ -44,31 +78,38 @@ theorem mem_addresses {zones : List Zone} {QCLASS : CLASS} {host : Name} {rr : R
 theorem addresses_ne_nil {zones : List Zone} {QCLASS : CLASS} {host : Name} {zone : Zone} {rr : RR}
     (zone_mem : zone ∈ zones) (mem : rr ∈ heldBy QCLASS host zone) : addresses zones QCLASS host ≠ [] := by
   rw [addresses_eq]
+  have ne : ∀ {l : List RR}, l ≠ [] → once l ≠ [] := fun {l} h => by
+    obtain ⟨x, x_mem⟩ := List.exists_mem_of_ne_nil _ h
+    obtain ⟨kept, kept_mem, -⟩ := exists_mem_once x_mem
+    exact List.ne_nil_of_mem kept_mem
   split
-  · exact List.ne_nil_of_mem (List.mem_flatMap.2 ⟨zone, zone_mem, mem⟩)
-  · next some => exact fun h => some (List.isEmpty_iff.2 h)
+  · exact ne (List.ne_nil_of_mem (List.mem_flatMap.2 ⟨zone, zone_mem, mem⟩))
+  · next some => exact ne fun h => some (List.isEmpty_iff.2 h)
 
 /--
-The addresses that the name server adds for a name come zone by zone: with one record of a zone they have all
-the address records that the zone has for the name.
+The addresses that the name server adds for a name come zone by zone: with one record of a zone they have every
+address that the zone has for the name, in a record with the name. The record may be that of another zone, which
+has the same address (RFC 2181, 5.5).
 -/
 theorem addresses_whole {zones : List Zone} {QCLASS : CLASS} {host : Name} {rr : RR}
     (mem : rr ∈ addresses zones QCLASS host) :
     ∃ zone ∈ zones, rr ∈ heldBy QCLASS host zone ∧
-      ∀ rr' ∈ heldBy QCLASS host zone, rr' ∈ addresses zones QCLASS host := by
+      ∀ rr' ∈ heldBy QCLASS host zone,
+        ∃ kept ∈ addresses zones QCLASS host, kept.NAME ≈ rr'.NAME ∧ kept.address? = rr'.address? := by
   rw [addresses_eq] at mem ⊢
+  replace mem := mem_of_mem_once mem
   split
   · next empty =>
     simp only [empty, ↓reduceIte] at mem
     obtain ⟨zone, zone_mem, mem⟩ := List.mem_flatMap.1 mem
-    exact ⟨zone, zone_mem, mem, fun rr' mem' => List.mem_flatMap.2 ⟨zone, zone_mem, mem'⟩⟩
+    exact ⟨zone, zone_mem, mem, fun rr' mem' => exists_mem_once (List.mem_flatMap.2 ⟨zone, zone_mem, mem'⟩)⟩
   · next some =>
     simp only [some] at mem
     obtain ⟨zone, zone_mem, mem⟩ := List.mem_flatMap.1 mem
     split at mem
     · next authority =>
-      exact ⟨zone, zone_mem, mem, fun rr' mem' =>
-        List.mem_flatMap.2 ⟨zone, zone_mem, by simp only [authority, ↓reduceIte]; exact mem'⟩⟩
+      exact ⟨zone, zone_mem, mem, fun rr' mem' => exists_mem_once
+        (List.mem_flatMap.2 ⟨zone, zone_mem, by simp only [authority, ↓reduceIte]; exact mem'⟩)⟩
     · exact absurd mem List.not_mem_nil
 
 /-! ## Step 3b: the referral -/

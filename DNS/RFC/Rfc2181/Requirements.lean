@@ -1,5 +1,6 @@
 import DNS.RFC.Rfc1034.Algorithms
 import DNS.Lookup.Cached
+import DNS.Lookup.Referral
 
 /-!
 # RFC 2181: what it requires of the algorithms
@@ -60,5 +61,29 @@ theorem answer_keepsOnlySNAME {SNAME : Name} {STYPE : TYPE} {count : Int} {query
         · split at h <;> cases h
         · cases h
       · cases h
+
+/-- Two address records with the same data have the same address. -/
+private theorem address_eq_of_sameData {a b : RR} (ha : a.address?.isSome) (hb : b.address?.isSome)
+    (same : SameData a.RDATA b.RDATA) : a.address? = b.address? := by
+  obtain ⟨_, ca, _, da⟩ := a
+  obtain ⟨_, cb, _, db⟩ := b
+  cases ca <;> cases cb <;> cases da <;> cases db <;> simp_all [RR.address?, SameData]
+
+/--
+5.5: an RRSet is included only once in a reply. The addresses that the name server adds for a name server, in a
+referral or to an answer with NS records (`NameServer.addresses`, of RFC 1034, 4.3.2), have no record twice, also
+when the name server holds the same glue in two zones.
+
+This is not the whole of the clause: that a whole response has no record twice (`SentOnce`) is not proved. It would
+need zones without duplicate records, and an answer section in which no CNAME record is followed twice.
+-/
+theorem addresses_noDuplicates (zones : List Zone) (QCLASS : CLASS) (host : Name) :
+    NoDuplicates (NameServer.addresses zones QCLASS host) := by
+  have address : ∀ rr ∈ NameServer.addresses zones QCLASS host, rr.address?.isSome := fun rr mem =>
+    let ⟨_, _, held⟩ := mem_addresses mem
+    (mem_heldBy.1 held).2.2.2
+  rw [addresses_eq] at address ⊢
+  exact (once_pairwise _).imp_of_mem fun {a b} a_mem b_mem differ same =>
+    differ ⟨same.1, address_eq_of_sameData (address a a_mem) (address b b_mem) same.2.2.2⟩
 
 end DNS.RFC.Rfc2181

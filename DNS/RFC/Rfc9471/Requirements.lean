@@ -1,4 +1,5 @@
 import DNS.RFC.Rfc1034.Algorithms
+import DNS.Lookup.Referral
 import DNS.RFC.Rfc9471
 
 /-!
@@ -19,7 +20,7 @@ def IsAvailable (zones : List Zone) (QCLASS : CLASS) (host : Name) (rr : RR) : P
 
 private theorem mem_addresses {zones : List Zone} {QCLASS : CLASS} {host : Name} {rr : RR}
     (available : IsAvailable zones QCLASS host rr) :
-    rr ∈ addresses zones QCLASS host ∨
+    (∃ kept ∈ addresses zones QCLASS host, kept.NAME ≈ rr.NAME ∧ kept.address? = rr.address?) ∨
       ∃ zone ∈ zones, zone.CLASS = QCLASS ∧ Zone.IsAuthoritativeFor zone host ∧
         ∃ other ∈ zone.RRs, other.NAME ≈ host ∧ other.address?.isSome ∧ other ∈ addresses zones QCLASS host := by
   obtain ⟨zone, zone_mem, cls, mem, name, address⟩ := available
@@ -27,14 +28,16 @@ private theorem mem_addresses {zones : List Zone} {QCLASS : CLASS} {host : Name}
   simp only
   split
   · left
+    refine exists_mem_once ?_
     simp only [List.mem_flatMap, List.mem_filter, decide_eq_true_eq]
     exact ⟨zone, zone_mem, mem, cls, name, address⟩
   · rename_i nonempty
     right
     simp only [List.isEmpty_iff] at nonempty
-    obtain ⟨other, other_mem⟩ := List.exists_mem_of_ne_nil _ nonempty
-    have whole := other_mem
-    obtain ⟨zone', zone_mem', h⟩ := List.mem_flatMap.1 other_mem
+    obtain ⟨first, first_mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+    -- Each address is there once (RFC 2181, 5.5), so take a record that is kept.
+    obtain ⟨other, whole, -⟩ := exists_mem_once first_mem
+    obtain ⟨zone', zone_mem', h⟩ := List.mem_flatMap.1 (mem_of_mem_once whole)
     split at h
     · rename_i authority
       simp only [List.mem_filter, decide_eq_true_eq] at h
@@ -108,8 +111,9 @@ theorem referral_includes_glue (zones : List Zone) (query : Message) {ns rr : RR
   · rename_i standard
     simp only [standard, ite_false]
     have sent := search_glue _ _ _ _ _ ns named host data
-    rcases mem_addresses available with mem | ⟨zone, zone_mem, cls, authority, other, other_mem, at_host, address, mem⟩
-    · exact .inl ⟨rr, List.mem_append_left _ (sent rr mem), name, rfl⟩
+    rcases mem_addresses available with ⟨kept, mem, kept_name, kept_address⟩ |
+      ⟨zone, zone_mem, cls, authority, other, other_mem, at_host, address, mem⟩
+    · exact .inl ⟨kept, List.mem_append_left _ (sent kept mem), Setoid.trans kept_name name, kept_address⟩
     · exact .inr ⟨zone, zone_mem, cls, authority, other, other_mem, at_host, address,
         List.mem_append_left _ (sent other mem)⟩
 

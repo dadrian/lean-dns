@@ -47,13 +47,23 @@ def nearestZone (zones : List Zone) (QCLASS : CLASS) (QNAME : Name) : Option Zon
   (ancestors QNAME).findSome? fun name => zones.find? fun zone => zone.CLASS = QCLASS ∧ zone.origin ≈ name
 
 /--
+4.3.2: address records without those that repeat an earlier one: a record with the name and address of an earlier
+record is left out, whatever its TTL. A name server may hold the same glue in two zones, and a response has a
+record only once (RFC 2181, 5.5).
+-/
+def once : List RR → List RR
+  | [] => []
+  | rr :: rest => rr :: (once rest).filter fun other => ¬ (other.NAME ≈ rr.NAME ∧ other.address? = rr.address?)
+
+/--
 4.3.2: the addresses that are available for a name server, for the additional section (steps 3b and 6): those in
-the authoritative data of a zone that the name server holds or, if there are none, the glue.
+the authoritative data of a zone that the name server holds or, if there are none, the glue. Each address is there
+once (RFC 2181, 5.5), with the TTL of the first zone that has it.
 -/
 def addresses (zones : List Zone) (QCLASS : CLASS) (host : Name) : List RR :=
   let held (zone : Zone) := zone.RRs.filter fun rr => zone.CLASS = QCLASS ∧ rr.NAME ≈ host ∧ rr.address?.isSome
   let authoritative := zones.flatMap fun zone => if Zone.IsAuthoritativeFor zone host then held zone else []
-  if authoritative.isEmpty then zones.flatMap held else authoritative
+  once (if authoritative.isEmpty then zones.flatMap held else authoritative)
 
 /--
 4.3.2: the SOA record of the zone, for the authority section of a response which says that the name does not
