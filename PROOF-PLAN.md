@@ -65,7 +65,7 @@ Only `answers` matters: a wrong or missing delegation can only lead the resolver
 the cache stays `CacheOK`, and a result that is not `.failure` is the truth for SNAME and STYPE (`ResultOK`).
 Step 1 of the resolver is where the completeness in `CacheOK` is used.
 
-`lookup_sound` follows: if `lookup net limit choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
+`lookup_sound` follows: if `lookup net limit ids choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
 Its hypotheses are `Database.WellFormed` and `Serves.only` alone.
 
 ### Part 5. Liveness (proved: `Levels`, `Referral`, `Bounds`, `Cached`, `Invariant`, `Servers`, `Liveness`)
@@ -150,6 +150,24 @@ The top-level statement follows with the level of all the zones, for the two req
   itself. `analyze_alias` says so, and the alias case of `analyze_respond` keeps the CNAME record alone. The case
   of an alias chain received whole is gone from `request_live`, with `Leads`, `request_leads` and
   `analyze_alias_leads`: no name can get a part of its addresses from step 4c any more.
+
+- A query is not sent again to an address that gave no response to it (RFC 9520, 3.1), and a response that does
+  not match the query is as no response (RFC 5452, 9.1). `request_live` carries `Quiet`: no remembered address
+  works for any zone (`request_quiet`), so the resolver never skips an address that the proof counts on.
+
+- The query IDs are a parameter (RFC 5452, 9.2): the theorem holds for every `ids`, as for every `choice`. This
+  changed its statement, on David's decision.
+
+- A failed request for the addresses of a name server is remembered (RFC 9520, 3.2), and the server is dropped
+  the next time without a try. A failure is not monotone in the cache, and a nested request can fail only for lack
+  of counter, so remembering every failure would make lookups fail where the servers work. The resolver remembers
+  a failure only if no counter ran out during the two requests (`State.ranOut`), and forgets all of them when the
+  cache changes. `DNS/Lookup/Untainted.lean` shows that a run in which no counter ran out gives the same result
+  with any larger counter (`untainted_request`). `request_live` carries `Honest`: no remembered name is one that
+  the proof counts on, i.e. a server with a way at a level below the current one whose condition on the cache
+  holds. `failed_entry` shows this for a new entry: were the name such a server, the request would succeed with a
+  large enough counter (`Sure` at the lower level), and so, by `untainted_request`, with this one.
+  `request_honest` keeps `Honest` through a run. The statement and the hypotheses did not change.
 
 ## A weaker hypothesis since the proof
 

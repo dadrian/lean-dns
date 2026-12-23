@@ -146,7 +146,7 @@ server added for their name servers.
 -/
 theorem analyze_referral {db : Database} (wf : db.WellFormed) {zones : List Zone} {zone : Zone}
     (zone_mem : zone ∈ db.zones) {cut : Name} (is_cut : Zone.IsCut zone cut) {SNAME : Name}
-    (below : IsSubdomain SNAME cut) (STYPE : TYPE) (count : Int) (n : Nat)
+    (below : IsSubdomain SNAME cut) (STYPE : TYPE) (count : Int) (n : BitVec 16)
     {extra : List RR} (extra_eq : ∀ rr, rr ∈ extra ↔ rr ∈ (referral zones zone cut).Additional) :
     ∃ rrs, analyze SNAME STYPE count (query SNAME STYPE n)
         (respond (query SNAME STYPE n) (referral zones zone cut) extra) =
@@ -230,7 +230,7 @@ def AnalysisFull (db : Database) (zones : List Zone) (SNAME : Name) (STYPE : TYP
 
 theorem analyze_algorithm {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) (SNAME : Name)
-    (count : Int) (n : Nat) :
+    (count : Int) (n : BitVec 16) :
     AnalysisFull db zones SNAME STYPE count
       (analyze SNAME STYPE count (query SNAME STYPE n) (NameServer.algorithm zones (query SNAME STYPE n))) := by
   have good := analyze_honest wf held type SNAME count n

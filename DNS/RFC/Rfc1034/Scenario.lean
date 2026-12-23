@@ -202,7 +202,7 @@ def send (address : Address) (query : Message) : Option Message :=
 three ways of choosing among the servers.
 -/
 theorem poneria_A : ∀ choice ∈ [fun _ => 0, fun _ => 2, fun n => n],
-    Resolver.algorithm SBELT send 12 choice (name "poneria.ISI.EDU.") .A =
+    Resolver.algorithm SBELT send 12 (fun _ => 0) choice (name "poneria.ISI.EDU.") .A =
       some [⟨name "poneria.ISI.EDU.", .IN, 86400, .A (ip 128 9 0 1)⟩] := by
   decide +kernel
 

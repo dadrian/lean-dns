@@ -123,3 +123,20 @@ theorem ancestors_split {name a : Name} {before after : List Name} (eq : ancesto
     fun x mem => isSubdomain_of_labels ((List.pairwise_cons.1 tail).1 x mem)⟩
 
 end DNS.RFC.Rfc1034
+
+namespace DNS
+
+/-- A response that the resolver got came from the address: a query that it does not send gets none. -/
+theorem of_asked {α : Type} {c : Prop} [Decidable c] {x : Option α} {p : α → Bool} {r : α}
+    (h : (if c then none else x.filter p) = some r) : x = some r := by
+  split at h
+  · cases h
+  · cases x with
+    | none => cases h
+    | some y =>
+      simp only [Option.filter] at h
+      split at h
+      · exact h
+      · cases h
+
+end DNS

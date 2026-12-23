@@ -310,7 +310,7 @@ response (RFC 2181, 5.4.1). A limit of 5 is too small.
 
 This is one run for one host, and not a proof of the top-level statement.
 -/
-example : lookup net 6 (fun _ => 0) xA = some [.IPv4 5] ∧ lookup net 5 (fun _ => 0) xA = none := by
+example : lookup net 6 (fun _ => 0) (fun _ => 0) xA = some [.IPv4 5] ∧ lookup net 5 (fun _ => 0) (fun _ => 0) xA = none := by
   decide +kernel
 
 /-! ## Name servers that need each other
@@ -366,7 +366,7 @@ than the one that started it, so the requests on the circle run out and fail, an
 goes on with the name server that it has an address for. So does a resolver that takes the things in turn.
 -/
 example :
-    lookup circle 12 (fun _ => 1) wwwA = some [.IPv4 5] ∧ lookup circle 12 (fun n => n) wwwA = some [.IPv4 5] := by
+    lookup circle 12 (fun _ => 0) (fun _ => 1) wwwA = some [.IPv4 5] ∧ lookup circle 12 (fun _ => 0) (fun n => n) wwwA = some [.IPv4 5] := by
   decide +kernel
 
 end DNS.Example

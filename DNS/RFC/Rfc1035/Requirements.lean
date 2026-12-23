@@ -20,19 +20,33 @@ private theorem analyze_truncated (SNAME : Name) (STYPE : TYPE) (count : Int) (q
 /--
 7.4: when a response is truncated, the resolver does not cache a possibly partial set of RRs: it caches nothing of
 the response. If the address that the resolver chooses in step 3 sends a truncated response to its query, the
-request goes on as from step 4d, with the cache as it was and with the other entries of SLIST.
+request goes on as from step 4d, with the cache as it was and with the other entries of SLIST. Only what the
+resolver remembers of addresses that gave no response may differ (`silent`, for RFC 9520, 3.1).
 -/
-theorem truncated_notCached (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice)
+theorem truncated_notCached (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {address : Address}
     {response : Message}
     (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.address address))
-    (received : send address (Resolver.query SNAME STYPE state.choices) = some response)
+    (received : send address (Resolver.query SNAME STYPE (ids state.choices)) = some response)
     (truncated : response.Header.TC = true) :
-    ask SBELT send choice (counter + 1) SNAME STYPE SLIST state =
-      ask SBELT send choice counter SNAME STYPE
+    ∃ silent, ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
+      ask SBELT send ids choice counter SNAME STYPE
         { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-        { state with choices := state.choices + 1 } := by
+        { state with choices := state.choices + 1, silent := silent } := by
   rw [ask.eq_2]
-  simp only [chosen, received, analyze_truncated _ _ _ _ truncated]
+  simp only [chosen, received]
+  split
+  · exact ⟨_, rfl⟩
+  · next other sent =>
+    have : other = response := by
+      split at sent
+      · cases sent
+      · simp only [Option.filter] at sent
+        split at sent
+        · exact (Option.some.inj sent).symm
+        · cases sent
+    subst this
+    simp only [analyze_truncated _ _ _ _ truncated]
+    exact ⟨_, rfl⟩
 
 end DNS.RFC.Rfc1035

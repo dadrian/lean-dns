@@ -11,13 +11,14 @@ namespace DNS.RFC.Rfc1123
 open Rfc1034 Resolver
 
 /-- Both parts of the resolver's algorithm depend only on the responses to the queries of `Resolver.query`. -/
-private theorem run_congr {SBELT : List Address} {send send' : Address → Message → Option Message} {choice : Choice}
+private theorem run_congr {SBELT : List Address} {send send' : Address → Message → Option Message} {ids : IDs}
+    {choice : Choice}
     (same : ∀ address SNAME STYPE n, send address (query SNAME STYPE n) = send' address (query SNAME STYPE n)) :
     ∀ counter,
-      (∀ SNAME STYPE state, request SBELT send choice counter SNAME STYPE state =
-        request SBELT send' choice counter SNAME STYPE state) ∧
-      ∀ SNAME STYPE SLIST state, ask SBELT send choice counter SNAME STYPE SLIST state =
-        ask SBELT send' choice counter SNAME STYPE SLIST state := by
+      (∀ SNAME STYPE state, request SBELT send ids choice counter SNAME STYPE state =
+        request SBELT send' ids choice counter SNAME STYPE state) ∧
+      ∀ SNAME STYPE SLIST state, ask SBELT send ids choice counter SNAME STYPE SLIST state =
+        ask SBELT send' ids choice counter SNAME STYPE SLIST state := by
   intro counter
   induction counter with
   | zero => simp [request, ask]
@@ -29,16 +30,16 @@ a query of another class makes no difference to it.
 -/
 theorem queries_use_IN {SBELT : List Address} {send send' : Address → Message → Option Message}
     (same : ∀ address query, query.Question.QCLASS = .IN → send address query = send' address query)
-    (limit : Nat) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
-    result SBELT send limit choice SNAME STYPE = result SBELT send' limit choice SNAME STYPE := by
+    (limit : Nat) (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
+    result SBELT send limit ids choice SNAME STYPE = result SBELT send' limit ids choice SNAME STYPE := by
   unfold result
   rw [(run_congr (fun address SNAME STYPE n => same address (query SNAME STYPE n) rfl) limit).1]
 
-private theorem run_bounded (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+private theorem run_bounded (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice) :
     ∀ counter,
-      (∀ SNAME STYPE state, (request SBELT send choice counter SNAME STYPE state).2.choices + 1 ≤
+      (∀ SNAME STYPE state, (request SBELT send ids choice counter SNAME STYPE state).2.choices + 1 ≤
         state.choices + 3 ^ counter) ∧
-      ∀ SNAME STYPE SLIST state, (ask SBELT send choice counter SNAME STYPE SLIST state).2.choices + 1 ≤
+      ∀ SNAME STYPE SLIST state, (ask SBELT send ids choice counter SNAME STYPE SLIST state).2.choices + 1 ≤
         state.choices + 3 ^ counter := by
   intro counter
   induction counter with
@@ -60,9 +61,11 @@ private theorem run_bounded (SBELT : List Address) (send : Address → Message �
       split
       · simp only; omega
       · rename_i host _
-        have first := ih_request host .A { state with choices := state.choices + 1 }
+        split
+        · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
+        have first := ih_request host .A { state with choices := state.choices + 1, ranOut := false }
         have second := ih_request host .AAAA
-          (request SBELT send choice counter host .A { state with choices := state.choices + 1 }).2
+          (request SBELT send ids choice counter host .A { state with choices := state.choices + 1, ranOut := false }).2
         simp only at first
         split <;> refine Nat.le_trans (ih_ask _ _ _ _) ?_ <;> (try simp only) <;> omega
       · split
@@ -79,16 +82,16 @@ makes a choice for every query that it sends and for every name server whose add
 than `3 ^ limit` of them.
 -/
 theorem work_bounded (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat)
-    (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
-    (request SBELT send choice limit SNAME STYPE {}).2.choices < 3 ^ limit := by
-  have := (run_bounded SBELT send choice limit).1 SNAME STYPE {}
+    (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
+    (request SBELT send ids choice limit SNAME STYPE {}).2.choices < 3 ^ limit := by
+  have := (run_bounded SBELT send ids choice limit).1 SNAME STYPE {}
   simp only at this
   omega
 
 /-- With addresses alone in SLIST and no response from any, the servers are used up and the request fails. -/
-private theorem ask_silent (SBELT : List Address) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
+private theorem ask_silent (SBELT : List Address) (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
     ∀ counter SLIST state, (∀ entry ∈ SLIST.entries, ∃ address, entry = .address address) →
-      (ask SBELT (fun _ _ => none) choice counter SNAME STYPE SLIST state).1 = .failure := by
+      (ask SBELT (fun _ _ => none) ids choice counter SNAME STYPE SLIST state).1 = .failure := by
   intro counter
   induction counter with
   | zero => simp [ask]
@@ -100,14 +103,19 @@ private theorem ask_silent (SBELT : List Address) (choice : Choice) (SNAME : Nam
     · rename_i host found
       obtain ⟨_, eq⟩ := addresses _ (List.mem_of_getElem? found)
       cases eq
-    · exact ih _ _ fun entry mem => addresses entry (List.mem_of_mem_eraseIdx mem)
+    · split
+      · exact ih _ _ fun entry mem => addresses entry (List.mem_of_mem_eraseIdx mem)
+      · next sent =>
+        split at sent
+        · cases sent
+        · simp [Option.filter] at sent
 
 /--
 6.1.3.3 (2): if no response comes to any query, the resolver gives up and returns a soft error, and not a name error
 or an empty answer.
 -/
-theorem silence_fails (SBELT : List Address) (limit : Nat) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
-    result SBELT (fun _ _ => none) limit choice SNAME STYPE = .failure := by
+theorem silence_fails (SBELT : List Address) (limit : Nat) (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
+    result SBELT (fun _ _ => none) limit ids choice SNAME STYPE = .failure := by
   unfold result
   cases limit with
   | zero => simp [request]
@@ -115,7 +123,7 @@ theorem silence_fails (SBELT : List Address) (limit : Nat) (choice : Choice) (SN
     have empty : bestServers SBELT {} SNAME = { count := -1, entries := SBELT.map .address } := by
       simp [bestServers, List.findSome?_eq_none_iff.2]
     simp only [request, List.filter_nil, List.isEmpty_nil, not_true_eq_false, ite_false, List.findSome?_nil]
-    refine ask_silent SBELT choice SNAME STYPE counter _ _ ?_
+    refine ask_silent SBELT ids choice SNAME STYPE counter _ _ ?_
     simp [empty]
 
 /--
@@ -127,8 +135,8 @@ statement, `lookup_eq_addresses` in `DNS/Lookup.lean`.
 -/
 theorem serves_reachablePart (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
     (serves : net.ServesFor db host) :
-    ∃ enough, ∀ limit ≥ enough, ∀ choice : Choice,
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a :=
+    ∃ enough, ∀ limit ≥ enough, ∀ (ids : IDs) (choice : Choice),
+      ∃ found, lookup net limit ids choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a :=
   lookup_eq_addresses db net wf host serves
 
 /--
@@ -137,11 +145,11 @@ whatever the limit and the choices, a lookup fails or finds exactly the addresse
 wrong answer for a name that it cannot reach.
 -/
 theorem fails_or_right (db : Database) (net : Network) (wf : db.WellFormed)
-    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (choice : Choice) (host : Name) :
-    lookup net limit choice host = none ∨
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := by
-  cases h : lookup net limit choice host with
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (ids : IDs) (choice : Choice) (host : Name) :
+    lookup net limit ids choice host = none ∨
+      ∃ found, lookup net limit ids choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := by
+  cases h : lookup net limit ids choice host with
   | none => exact .inl rfl
-  | some found => exact .inr ⟨found, rfl, lookup_sound wf only limit choice host h⟩
+  | some found => exact .inr ⟨found, rfl, lookup_sound wf only limit ids choice host h⟩
 
 end DNS.RFC.Rfc1123

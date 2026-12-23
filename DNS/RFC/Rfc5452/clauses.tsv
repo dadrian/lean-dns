@@ -21,7 +21,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 9	guidance		
 9.1	defined	Matches discardMismatches	discardMismatches is ours: it states the requirement on the whole of a request.
 9.1	required	mismatch_bizarre mismatch_invalid	For the ID, name, class and type. The names are compared octet by octet, so a server has to copy the case of the letters: RFC 1034, 4.3.2, does. Nothing forges a response in the model: a query has the response of the address that it was sent to (Network.send in DNS/Host.lean). So there is nothing to compare for the source and destination addresses, and ports are not modelled.		Rfc1034:5.3.3 Rfc2181:5.4.1
-9.2	not met		A resolver must use an unpredictable ID. Resolver.query, of RFC 1034, 5.3.3, uses the number of the choice, which counts up from zero. It makes no difference to what is proved, since nothing forges a response.
+9.2	required	query_ID	A resolver must use an unpredictable ID. The IDs are a parameter of the resolver (Resolver.IDs, of RFC 1034, 5.3.3), as its choices are: the algorithm does not compute them, and the top-level statement holds for every choice of them. That an attacker cannot foresee them is not stated: the model has no attacker and no probabilities, and nothing forges a response.
 9.2	omitted		Source ports and several addresses of a resolver are not modelled.
 9.2.1	guidance		
 9.3	omitted		Optional, and there is no TCP in the model.

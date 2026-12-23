@@ -74,7 +74,7 @@ theorem cache_alias {db : Database} {answers : List RR} (ok : CacheOK db answers
 /-- What step 4 makes of whatever a name server sends is the truth: each name server is honest. -/
 theorem analyze_send {db : Database} {net : Network} (wf : db.WellFormed)
     (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA)
-    (SNAME : Name) (count : Int) (n : Nat) {address : Address} {response : Message}
+    (SNAME : Name) (count : Int) (n : BitVec 16) {address : Address} {response : Message}
     (sent : net.send address (query SNAME STYPE n) = some response) :
     AnalysisOK db SNAME STYPE (analyze SNAME STYPE count (query SNAME STYPE n) response) := by
   unfold Network.send at sent
@@ -93,13 +93,13 @@ returns is the truth unless it is a failure. This holds for every limit on the w
 `request` and for `ask` with any SLIST.
 -/
 theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
-    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (choice : Choice) (counter : Nat) :
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (ids : IDs) (choice : Choice) (counter : Nat) :
     (∀ SNAME STYPE state, STYPE = .A ∨ STYPE = .AAAA → CacheOK db state.CACHE.answers →
-      ResultOK db SNAME STYPE (request net.SBELT net.send choice counter SNAME STYPE state).1 ∧
-        CacheOK db (request net.SBELT net.send choice counter SNAME STYPE state).2.CACHE.answers) ∧
+      ResultOK db SNAME STYPE (request net.SBELT net.send ids choice counter SNAME STYPE state).1 ∧
+        CacheOK db (request net.SBELT net.send ids choice counter SNAME STYPE state).2.CACHE.answers) ∧
     (∀ SNAME STYPE SLIST state, STYPE = .A ∨ STYPE = .AAAA → CacheOK db state.CACHE.answers →
-      ResultOK db SNAME STYPE (ask net.SBELT net.send choice counter SNAME STYPE SLIST state).1 ∧
-        CacheOK db (ask net.SBELT net.send choice counter SNAME STYPE SLIST state).2.CACHE.answers) := by
+      ResultOK db SNAME STYPE (ask net.SBELT net.send ids choice counter SNAME STYPE SLIST state).1 ∧
+        CacheOK db (ask net.SBELT net.send ids choice counter SNAME STYPE SLIST state).2.CACHE.answers) := by
   induction counter with
   | zero =>
     constructor
@@ -129,35 +129,37 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
       split
       · exact ⟨trivial, ok⟩
       · next host _ =>
-        have h1 := ih_request host .A { CACHE := state.CACHE, choices := state.choices + 1 } (.inl rfl) ok
+        split
+        · exact ih_ask _ _ _ _ type ok
+        have h1 := ih_request host .A { state with choices := state.choices + 1, ranOut := false } (.inl rfl) ok
         have h2 := ih_request host .AAAA _ (.inr rfl) h1.2
         split <;> first | exact ih_ask _ _ _ _ type ok | exact ih_ask _ _ _ _ type h2.2
       · next address _ =>
         split
         · exact ih_ask _ _ _ _ type ok
         · next response sent =>
-          have h := analyze_send wf only type SNAME SLIST.count state.choices sent
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE state.choices) response = analysis at h ⊢
+          have h := analyze_send wf only type SNAME SLIST.count (ids state.choices) (of_asked sent)
+          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis at h ⊢
           cases analysis with
           | answer result answers => exact ⟨h.1, ok.add h.2⟩
           | delegation rrs => exact ih_ask _ _ _ _ type ok
           | «alias» target answers =>
             have h' := ih_request target STYPE
               { CACHE := { answers := CACHE.add state.CACHE.answers answers, delegations := state.CACHE.delegations },
-                choices := state.choices + 1 } type (ok.add h.2)
+                choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut } type (ok.add h.2)
             exact ⟨h'.1.of_alias wf h.1, h'.2⟩
           | bizarre => exact ih_ask _ _ _ _ type ok
 
 /-- The records that the resolver's algorithm returns for a name and a type hold exactly its addresses of the type. -/
 theorem algorithm_sound {db : Database} {net : Network} (wf : db.WellFormed)
-    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (choice : Choice) (SNAME : Name)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (ids : IDs) (choice : Choice) (SNAME : Name)
     {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) {rrs : List RR}
-    (h : Resolver.algorithm net.SBELT net.send limit choice SNAME STYPE = some rrs) (a : Address) :
+    (h : Resolver.algorithm net.SBELT net.send limit ids choice SNAME STYPE = some rrs) (a : Address) :
     (∃ rr ∈ rrs, rr.address? = some a) ↔ db.HasAddress SNAME a ∧ a.TYPE = STYPE := by
-  have safe := ((request_safe wf only choice limit).1 SNAME STYPE {} type
+  have safe := ((request_safe wf only ids choice limit).1 SNAME STYPE {} type
     (fun _ mem => absurd mem List.not_mem_nil)).1
   unfold Resolver.algorithm Resolver.result at h
-  generalize (request net.SBELT net.send choice limit SNAME STYPE {}).1 = result at safe h
+  generalize (request net.SBELT net.send ids choice limit SNAME STYPE {}).1 = result at safe h
   cases result with
   | data found =>
     cases h
@@ -174,15 +176,15 @@ the database: which name servers work plays no part. What the top-level statemen
 not fail when the limit is large enough.
 -/
 theorem lookup_sound {db : Database} {net : Network} (wf : db.WellFormed)
-    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (choice : Choice) (host : Name)
-    {found : List Address} (h : lookup net limit choice host = some found) (a : Address) :
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (ids : IDs) (choice : Choice) (host : Name)
+    {found : List Address} (h : lookup net limit ids choice host = some found) (a : Address) :
     a ∈ found ↔ db.HasAddress host a := by
   unfold lookup at h
   obtain ⟨A, hA, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨AAAA, hAAAA, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
-  have fromA := algorithm_sound wf only limit choice host (.inl rfl) hA a
-  have fromAAAA := algorithm_sound wf only limit choice host (.inr rfl) hAAAA a
+  have fromA := algorithm_sound wf only limit ids choice host (.inl rfl) hA a
+  have fromAAAA := algorithm_sound wf only limit ids choice host (.inr rfl) hAAAA a
   simp only [List.mem_filterMap, List.mem_append]
   constructor
   · rintro ⟨rr, mem | mem, address⟩
