@@ -1,0 +1,25 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		The document sets no requirement on the glue that a zone must have. That is in RFC 1034, 4.2.1: Zone.WellFormed.
+1.1	guidance		
+2	guidance		The kind of glue depends on the delegated zone, and not on the record alone.
+2.1	defined	IsInDomain Examples.ns Examples.v4 Examples.v6 Examples.test Examples.fooGlue Examples.inDomain Examples.respond Examples.referral	In the example, the SOA and NS records of the zone test. are ours.
+2.1	proved	Examples.inDomain_referral	
+2.2	defined	IsSibling Examples.barGlue Examples.sibling Examples.siblingZone	"Another zone delegated from the same parent" is read as a name at or below another cut of the parent zone.
+2.2	proved	Examples.sibling_referral	
+2.3	defined	Examples.cyclic Examples.cyclicGlue Examples.cyclicZone	A cyclic dependency has no definition of its own. The resolver ends it by its counter (RFC 1034, 5.3.3).
+2.3	proved	Examples.cyclic_referral	
+2.4	defined	Examples.missing	The example of 2.1 without its glue, since the response of the text has DNSSEC records.
+2.4	proved	Examples.missing_glue	
+3	guidance		
+3.1	required	referral_includes_glue	For NameServer.algorithm, of RFC 1034, 4.3.2. Messages have no size there, so no glue is left out and TC stays clear. Where the name server has authoritative addresses for the name of a server, it sends those in place of glue, as 3.3 says.		Rfc1034:4.3.2
+3.1	defined	IsAvailable LacksGlue IsCutTo	How a referral may be cut when it does not fit. The text says that it updates RFC 1034 alone, but its rule for the TC bit also changes RFC 2181, 9, which has the bit set only for the answer and authority sections.		Rfc2181:9
+3.1	proved	isCutTo_self	
+3.2	required	referral_includes_glue	The text says that a server "should" include this glue. The theorem is for both kinds of name server.
+3.2	defined	IsCutTo	If only glue for sibling domains is missing, TC may be set or not.		Rfc2181:9
+3.3	elsewhere		RFC 1034, 4.3.2, step 3b: NameServer.addresses takes glue only if there is no authoritative address. The new sentence on TC is in 3.1.		Rfc1034:4.3.2
+4	guidance		
+5	guidance		
+6	guidance		
+7	guidance		
+7.1	guidance		
+7.2	guidance		
