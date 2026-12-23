@@ -17,6 +17,9 @@ import DNS.RFC.Rfc3596
 import DNS.RFC.Rfc4343
 import DNS.RFC.Rfc4592
 import DNS.RFC.Rfc4592.Examples
+import DNS.RFC.Rfc4697
+import DNS.RFC.Rfc4697.Requirements
+import DNS.RFC.Rfc4697.Examples
 import DNS.RFC.Rfc5452
 import DNS.RFC.Rfc5452.Requirements
 import DNS.RFC.Rfc6604
