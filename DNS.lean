@@ -11,6 +11,8 @@ import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc1035.Requirements
 import DNS.RFC.Rfc2308.Requirements
+import DNS.RFC.Rfc3425
+import DNS.RFC.Rfc3425.Requirements
 import DNS.RFC.Rfc3596
 import DNS.RFC.Rfc4343
 import DNS.RFC.Rfc4592

@@ -1,0 +1,11 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	guidance		
+3	defined	OPCODE	The value 1 keeps its name, IQUERY, so that a query of this kind can be written and refused.		Rfc1035:4.1.1 Rfc1035:6.4 Rfc1035:6.4.1 Rfc1035:6.4.2 Rfc1035:6.4.3
+3	required	iquery_notImplemented	The text says that name servers "SHOULD" return the error; this is read as a requirement. The text says that it updates RFC 1035 alone, but the rule also settles what RFC 1034, 3.7.2, left open.		Rfc1034:3.7.2 Rfc1034:4.3.2
+4	guidance		
+5	guidance		
+6	guidance		
+7	guidance		
+8	guidance		
+9	guidance		
