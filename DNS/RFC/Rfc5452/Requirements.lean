@@ -31,12 +31,12 @@ def discardMismatches (send : Address → Message → Option Message) (address :
     Option Message :=
   (send address query).filter fun response => Matches query response
 
-private theorem run_discard (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+private theorem run_discard (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice) :
     ∀ counter,
-      (∀ SNAME STYPE state, request SBELT (discardMismatches send) choice counter SNAME STYPE state =
-        request SBELT send choice counter SNAME STYPE state) ∧
-      ∀ SNAME STYPE SLIST state, ask SBELT (discardMismatches send) choice counter SNAME STYPE SLIST state =
-        ask SBELT send choice counter SNAME STYPE SLIST state := by
+      (∀ SNAME STYPE state, request SBELT (discardMismatches send) ids choice counter SNAME STYPE state =
+        request SBELT send ids choice counter SNAME STYPE state) ∧
+      ∀ SNAME STYPE SLIST state, ask SBELT (discardMismatches send) ids choice counter SNAME STYPE SLIST state =
+        ask SBELT send ids choice counter SNAME STYPE SLIST state := by
   intro counter
   induction counter with
   | zero => simp [request, ask]
@@ -47,14 +47,14 @@ private theorem run_discard (SBELT : List Address) (send : Address → Message �
     · rfl
     · rfl
     · rename_i address _
-      cases sent : send address (query SNAME STYPE state.choices) with
+      cases sent : send address (query SNAME STYPE (ids state.choices)) with
       | none => simp [discardMismatches, sent]
       | some response =>
-        by_cases h : Matches (query SNAME STYPE state.choices) response
-        · have : discardMismatches send address (query SNAME STYPE state.choices) = some response := by
+        by_cases h : Matches (query SNAME STYPE (ids state.choices)) response
+        · have : discardMismatches send address (query SNAME STYPE (ids state.choices)) = some response := by
             simp [discardMismatches, sent, Option.filter, h]
           simp only [this]
-        · have : discardMismatches send address (query SNAME STYPE state.choices) = none := by
+        · have : discardMismatches send address (query SNAME STYPE (ids state.choices)) = none := by
             simp [discardMismatches, sent, Option.filter, h]
           simp only [this, Option.filter, mismatch_check h, not_true_eq_false, decide_false, Bool.false_eq_true,
             ↓reduceIte]
@@ -64,9 +64,19 @@ private theorem run_discard (SBELT : List Address) (send : Address → Message �
 response had come.
 -/
 theorem mismatch_invalid (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat)
-    (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
-    result SBELT send limit choice SNAME STYPE = result SBELT (discardMismatches send) limit choice SNAME STYPE := by
+    (ids : IDs) (choice : Choice) (SNAME : Name) (STYPE : TYPE) :
+    result SBELT send limit ids choice SNAME STYPE = result SBELT (discardMismatches send) limit ids choice SNAME STYPE := by
   unfold result
-  rw [(run_discard SBELT send choice limit).1]
+  rw [(run_discard SBELT send ids choice limit).1]
+
+/--
+9.2: the ID of a query is not fixed by the algorithm. The query that the resolver sends as its choice `n` has the ID
+`ids n`, where `ids` is a parameter of the resolver, like its choices: the resolver does not compute it from the
+question or from what it has sent before. That nobody can foresee the IDs is not something the model can say; that
+the lookup is right for every `ids` is `lookup_eq_addresses`, in `DNS/Lookup.lean`.
+-/
+theorem query_ID (SNAME : Name) (STYPE : TYPE) (ids : IDs) (n : Nat) :
+    (query SNAME STYPE (ids n)).Header.ID = ids n ∧ (query SNAME STYPE (ids n)).Question.QNAME = SNAME :=
+  ⟨rfl, rfl⟩
 
 end DNS.RFC.Rfc5452

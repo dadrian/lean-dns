@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 556 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 558 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -23,13 +23,13 @@ states and proves it:
 ```lean
 theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
     (serves : net.ServesFor db host) :
-    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
+    ∃ enough, ∀ limit ≥ enough, ∀ (ids : Rfc1034.Resolver.IDs) (choice : Rfc1034.Resolver.Choice),
+      ∃ found, lookup net limit ids choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a
 ```
 
 If the zones are well formed and the name servers serve them as far as the lookup needs, a lookup of a host's addresses finds exactly the
 addresses that the zones give for the host, whatever the resolver chooses on the way, provided that the limit on
-its work is large enough: there is a number, which does not depend on the choices, from which every limit is
+its work is large enough: there is a number, which does not depend on the choices or on the IDs of the queries (RFC 5452, 9.2), from which every limit is
 enough. Some name servers may be broken: down, silent, failing, or without the zone they are listed for. None
 gives wrong data.
 

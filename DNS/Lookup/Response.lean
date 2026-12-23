@@ -155,7 +155,7 @@ def respond (query : Message) (found : Found) (Additional : List RR) : Message w
   Additional := Additional
 
 theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne : STYPE ≠ .CNAME) (SNAME : Name)
-    (count : Int) (n : Nat) (found : Found) (Additional : List RR)
+    (count : Int) (n : BitVec 16) (found : Found) (Additional : List RR)
     (spec : (found.authoritative = false ∧ found.nameError = false ∧ found.Answer = []) ∨
       (found.authoritative = true ∧ found.nameError = true ∧ found.Answer = [] ∧
         ∃ zone, db.IsAuthority SNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone SNAME rr0) ∨
@@ -261,7 +261,7 @@ the records to cache are true.
 -/
 theorem analyze_honest {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) (SNAME : Name)
-    (count : Int) (n : Nat) :
+    (count : Int) (n : BitVec 16) :
     AnalysisGood db SNAME STYPE
       (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).authoritative
       (analyze SNAME STYPE count (query SNAME STYPE n) (NameServer.algorithm zones (query SNAME STYPE n))) := by

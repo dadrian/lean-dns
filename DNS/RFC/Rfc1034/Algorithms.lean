@@ -179,6 +179,13 @@ server without a known address to look for. The resolver numbers its choices fro
 abbrev Choice : Type := Nat → Nat
 
 /--
+5.3.3: the IDs of the queries that the resolver sends, which the algorithm leaves open too: the query that is sent
+as choice `n` has the ID `ids n`. The resolver does not compute them, so nothing about them can be foreseen from
+the algorithm, as RFC 5452, 9.2, requires of an ID.
+-/
+abbrev IDs : Type := Nat → BitVec 16
+
+/--
 5.3.2: CACHE, which stores the results from previous responses. The two parts differ in how far they are trusted
 (RFC 2181, 5.4.1): only the first may answer a request.
 -/
@@ -314,9 +321,9 @@ def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Messag
   -- 4d. A server failure, or an empty response from a server that is not authoritative.
   else .bizarre
 
-/-- 5.3.3: the query that step 3 sends for the records of type STYPE at SNAME, as the choice of number `n`. -/
-def query (SNAME : Name) (STYPE : TYPE) (n : Nat) : Message where
-  Header := { ID := BitVec.ofNat 16 n, QR := false, OPCODE := .QUERY, AA := false, TC := false, RD := false,
+/-- 5.3.3: the query that step 3 sends for the records of type STYPE at SNAME, with an ID. -/
+def query (SNAME : Name) (STYPE : TYPE) (ID : BitVec 16) : Message where
+  Header := { ID, QR := false, OPCODE := .QUERY, AA := false, TC := false, RD := false,
               RA := false, RCODE := .NoError }
   Question := { QNAME := SNAME, QTYPE := STYPE, QCLASS := .IN }
   Answer := []
@@ -332,7 +339,8 @@ with the state that it leaves.
 `counter` limits the work on the request (RFC 1035, 7.1): it is decremented at each action, and at zero the
 request ends with a temporary failure.
 -/
-def request (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+def request (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs)
+    (choice : Choice) :
     (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → State → Result × State
   | 0, _, _, state => (.failure, state)
   | counter + 1, SNAME, STYPE, state =>
@@ -342,14 +350,15 @@ def request (SBELT : List Address) (send : Address → Message → Option Messag
     if ¬ data.isEmpty then (.data data, state)
     else match here.findSome? CNAME? with
       -- 1. A CNAME that an earlier response showed (4c): change SNAME to the canonical name.
-      | some target => request SBELT send choice counter target STYPE state
+      | some target => request SBELT send ids choice counter target STYPE state
       -- 2. Find the best servers to ask.
-      | none => ask SBELT send choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+      | none => ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
 
 /--
 5.3.3: the algorithm from step 3, with the servers of SLIST. `counter` limits the work, as in `request`.
 -/
-def ask (SBELT : List Address) (send : Address → Message → Option Message) (choice : Choice) :
+def ask (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs)
+    (choice : Choice) :
     (counter : Nat) → (SNAME : Name) → (STYPE : TYPE) → SLIST → State → Result × State
   | 0, _, _, _, state => (.failure, state)
   | counter + 1, SNAME, STYPE, SLIST, state =>
@@ -362,25 +371,25 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
     -- 2. The addresses of a name server are not available: look for them, and go on with the other servers.
     -- The two requests for them start with a lower counter than this one had (RFC 1035, 7.1).
     | some (.server host) =>
-      let (A, found) := request SBELT send choice counter host .A next
-      let (AAAA, found) := request SBELT send choice counter host .AAAA found
+      let (A, found) := request SBELT send ids choice counter host .A next
+      let (AAAA, found) := request SBELT send ids choice counter host .AAAA found
       match A, AAAA with
       -- A request for the addresses failed. The server is dropped, and so is what the two requests cached:
       -- addresses of one type alone could hide the address at which the server works. The addresses that gave
       -- no response are kept.
       | .failure, _ | _, .failure =>
-        ask SBELT send choice counter SNAME STYPE rest
+        ask SBELT send ids choice counter SNAME STYPE rest
           { next with choices := found.choices, silent := found.silent }
       | A, AAAA =>
         let records : Result → List RR
           | .data rrs => rrs
           | _ => []
         let addresses := (records A ++ records AAAA).filterMap RR.address?
-        ask SBELT send choice counter SNAME STYPE
+        ask SBELT send ids choice counter SNAME STYPE
           { rest with entries := rest.entries ++ addresses.map .address } found
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
-      let query := query SNAME STYPE state.choices
+      let query := query SNAME STYPE (ids state.choices)
       -- A query that got no response from the address is not sent to it again (RFC 9520, 3.1).
       let asked := state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE
       -- A response that does not match the query is as no response (RFC 5452, 9.1).
@@ -389,7 +398,7 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
       match if asked then none else received with
       -- 3. No response: go on with the other addresses, and remember the address for this query.
       | none =>
-        ask SBELT send choice counter SNAME STYPE rest { next with silent := (address, SNAME, STYPE) :: next.silent }
+        ask SBELT send ids choice counter SNAME STYPE rest { next with silent := (address, SNAME, STYPE) :: next.silent }
       -- 4. Analyze the response.
       | some response =>
         match analyze SNAME STYPE SLIST.count query response with
@@ -399,14 +408,14 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         -- 4b. Cache the delegation information, and go to step 2.
         | .delegation rrs =>
           let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs }
-          ask SBELT send choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
+          ask SBELT send ids choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
         -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1. Nothing is cached for the
         -- canonical name (RFC 2181, 5.4.1), so step 1 finds at most CNAME records for it, and step 2 asks.
         | .alias target answers =>
-          request SBELT send choice counter target STYPE
+          request SBELT send ids choice counter target STYPE
             { next with CACHE.answers := CACHE.add next.CACHE.answers answers }
         -- 4d. Delete the address from SLIST and go back to step 3.
-        | .bizarre => ask SBELT send choice counter SNAME STYPE rest next
+        | .bizarre => ask SBELT send ids choice counter SNAME STYPE rest next
 
 end
 
@@ -416,18 +425,20 @@ empty cache. `SBELT` is the servers that the resolver knows at the start (5.3.2)
 of the name server at an address to a query, if one comes. `limit` is the initial value of the counter that
 limits the work on the request (RFC 1035, 7.1).
 -/
-def result (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (choice : Choice)
+def result (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (ids : IDs)
+    (choice : Choice)
     (SNAME : Name) (STYPE : TYPE) : Result :=
-  (request SBELT send choice limit SNAME STYPE {}).1
+  (request SBELT send ids choice limit SNAME STYPE {}).1
 
 /--
 5.3.3: the resolver's algorithm for the records of type `STYPE` at `SNAME`, as `result`, for a client that wants
 only the records. The value is the records that answer the request, which are none if the name does not exist or
 has no data of the type. It is `none` if the request fails, as it does when the work reaches the limit.
 -/
-def algorithm (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (choice : Choice)
+def algorithm (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (ids : IDs)
+    (choice : Choice)
     (SNAME : Name) (STYPE : TYPE) : Option (List RR) :=
-  match result SBELT send limit choice SNAME STYPE with
+  match result SBELT send limit ids choice SNAME STYPE with
   | .data rrs => some rrs
   | .nameError => some []
   | .failure => none

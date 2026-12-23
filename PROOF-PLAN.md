@@ -65,7 +65,7 @@ Only `answers` matters: a wrong or missing delegation can only lead the resolver
 the cache stays `CacheOK`, and a result that is not `.failure` is the truth for SNAME and STYPE (`ResultOK`).
 Step 1 of the resolver is where the completeness in `CacheOK` is used.
 
-`lookup_sound` follows: if `lookup net limit choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
+`lookup_sound` follows: if `lookup net limit ids choice host = some found`, then `a ∈ found ↔ db.HasAddress host a`.
 Its hypotheses are `Database.WellFormed` and `Serves.only` alone.
 
 ### Part 5. Liveness (proved: `Levels`, `Referral`, `Bounds`, `Cached`, `Invariant`, `Servers`, `Liveness`)

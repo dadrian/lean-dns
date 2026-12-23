@@ -69,7 +69,7 @@ this it looks for the address of a server in `example.com.`, and for that one it
 `test.example.net.`
 -/
 theorem indirection : ∀ choice ∈ [fun _ => 0, fun _ => 1, fun n => n],
-    Resolver.algorithm [.IPv4 0xC0000201] send 20 choice (name "www.foo.example.") .A =
+    Resolver.algorithm [.IPv4 0xC0000201] send 20 (fun _ => 0) choice (name "www.foo.example.") .A =
       some [v4 (name "www.foo.example.") 80] := by
   decide +kernel
 

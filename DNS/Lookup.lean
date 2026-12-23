@@ -25,21 +25,21 @@ the number is. Below it, a lookup may fail, and it never returns a wrong address
 -/
 theorem lookup_eq_addresses (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
     (serves : net.ServesFor db host) :
-    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := by
+    ∃ enough, ∀ limit ≥ enough, ∀ (ids : Rfc1034.Resolver.IDs) (choice : Rfc1034.Resolver.Choice),
+      ∃ found, lookup net limit ids choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := by
   obtain ⟨enough, live⟩ := algorithm_live wf serves
-  refine ⟨enough, fun limit ge choice => ?_⟩
-  have liveA := live limit ge choice .A (.inl rfl)
-  have liveAAAA := live limit ge choice .AAAA (.inr rfl)
-  cases eqA : Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .A with
+  refine ⟨enough, fun limit ge ids choice => ?_⟩
+  have liveA := live limit ge ids choice .A (.inl rfl)
+  have liveAAAA := live limit ge ids choice .AAAA (.inr rfl)
+  cases eqA : Rfc1034.Resolver.algorithm net.SBELT net.send limit ids choice host .A with
   | none => exact absurd eqA liveA
   | some A =>
-    cases eqAAAA : Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .AAAA with
+    cases eqAAAA : Rfc1034.Resolver.algorithm net.SBELT net.send limit ids choice host .AAAA with
     | none => exact absurd eqAAAA liveAAAA
     | some AAAA =>
-      have eq : lookup net limit choice host = some ((A ++ AAAA).filterMap RR.address?) := by
+      have eq : lookup net limit ids choice host = some ((A ++ AAAA).filterMap RR.address?) := by
         simp [lookup, eqA, eqAAAA]
-      exact ⟨_, eq, lookup_sound wf serves.only limit choice host eq⟩
+      exact ⟨_, eq, lookup_sound wf serves.only limit ids choice host eq⟩
 
 /-- A zone that a lookup needs is a zone of the database. -/
 theorem Database.Needs.mem {db : Database} {host : Name} {zone : Zone} (h : db.Needs host zone) :
@@ -59,8 +59,8 @@ proved. It follows from `lookup_eq_addresses`.
 -/
 theorem lookup_eq_addresses_of_serves (db : Database) (net : Network) (wf : db.WellFormed) (serves : net.Serves db)
     (host : Name) :
-    ∃ enough, ∀ limit ≥ enough, ∀ choice : Rfc1034.Resolver.Choice,
-      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a :=
+    ∃ enough, ∀ limit ≥ enough, ∀ (ids : Rfc1034.Resolver.IDs) (choice : Rfc1034.Resolver.Choice),
+      ∃ found, lookup net limit ids choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a :=
   lookup_eq_addresses db net wf host (serves.servesFor host)
 
 end DNS

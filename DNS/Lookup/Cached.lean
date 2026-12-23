@@ -254,7 +254,7 @@ theorem analyze_alias {SNAME : Name} {STYPE : TYPE} {count : Int} {query respons
       · cases h
 
 /-- What steps 2 to 4 of the name server find for the query that the resolver sends. -/
-theorem algorithm_answer (zones : List Zone) (SNAME : Name) (STYPE : TYPE) (n : Nat) :
+theorem algorithm_answer (zones : List Zone) (SNAME : Name) (STYPE : TYPE) (n : BitVec 16) :
     (NameServer.algorithm zones (query SNAME STYPE n)).Answer =
       (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Answer :=
   rfl

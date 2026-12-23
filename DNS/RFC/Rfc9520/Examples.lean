@@ -36,7 +36,7 @@ def send (answered : List (BitVec 16)) (address : Address) (query : Message) : O
 
 /-- 3.1: what a request for the address of `www.example.` returns. -/
 def request (answered : List (BitVec 16)) : Resolver.Result :=
-  Resolver.result [rootServer] (send answered) 10 (fun _ => 0) www.NAME .A
+  Resolver.result [rootServer] (send answered) 10 (BitVec.ofNat 16) (fun _ => 0) www.NAME .A
 
 /--
 3.1: the resolver sends the query to the address once, though the address is in SLIST four times. The request fails

@@ -9,13 +9,14 @@ resolver's algorithm (RFC 1034, 5.3.3) in `DNS/RFC/Rfc1034/Algorithms.lean`.
 namespace DNS.RFC.Rfc4697
 open Rfc1034 Resolver
 
-private theorem run_congr {SBELT : List Address} {send send' : Address → Message → Option Message} {choice : Choice}
+private theorem run_congr {SBELT : List Address} {send send' : Address → Message → Option Message} {ids : IDs}
+    {choice : Choice}
     (same : ∀ address query, query.Question.QTYPE ≠ .NS → send address query = send' address query) :
     ∀ counter STYPE, STYPE ≠ .NS →
-      (∀ SNAME state, request SBELT send choice counter SNAME STYPE state =
-        request SBELT send' choice counter SNAME STYPE state) ∧
-      ∀ SNAME SLIST state, ask SBELT send choice counter SNAME STYPE SLIST state =
-        ask SBELT send' choice counter SNAME STYPE SLIST state := by
+      (∀ SNAME state, request SBELT send ids choice counter SNAME STYPE state =
+        request SBELT send' ids choice counter SNAME STYPE state) ∧
+      ∀ SNAME SLIST state, ask SBELT send ids choice counter SNAME STYPE SLIST state =
+        ask SBELT send' ids choice counter SNAME STYPE SLIST state := by
   intro counter
   induction counter with
   | zero => simp [request, ask]
@@ -33,8 +34,8 @@ others: unless it was asked for NS records, what a server would respond to such 
 -/
 theorem NS_notQueried {SBELT : List Address} {send send' : Address → Message → Option Message}
     (same : ∀ address query, query.Question.QTYPE ≠ .NS → send address query = send' address query)
-    (limit : Nat) (choice : Choice) (SNAME : Name) {STYPE : TYPE} (notNS : STYPE ≠ .NS) :
-    result SBELT send limit choice SNAME STYPE = result SBELT send' limit choice SNAME STYPE := by
+    (limit : Nat) (ids : IDs) (choice : Choice) (SNAME : Name) {STYPE : TYPE} (notNS : STYPE ≠ .NS) :
+    result SBELT send limit ids choice SNAME STYPE = result SBELT send' limit ids choice SNAME STYPE := by
   unfold result
   rw [(run_congr same limit STYPE notNS).1]
 

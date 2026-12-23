@@ -84,10 +84,11 @@ by the resolver's algorithm (5.3.3) for the A records and for the AAAA records. 
 leaves to the resolver, and `limit` is the limit on the work of each of the two requests (RFC 1035, 7.1). The
 value is `none` if a request fails, as it does when its work reaches the limit.
 -/
-def lookup (net : Network) (limit : Nat) (choice : Rfc1034.Resolver.Choice) (host : Name) :
+def lookup (net : Network) (limit : Nat) (ids : Rfc1034.Resolver.IDs) (choice : Rfc1034.Resolver.Choice)
+    (host : Name) :
     Option (List Address) := do
-  let A ← Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .A
-  let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send limit choice host .AAAA
+  let A ← Rfc1034.Resolver.algorithm net.SBELT net.send limit ids choice host .A
+  let AAAA ← Rfc1034.Resolver.algorithm net.SBELT net.send limit ids choice host .AAAA
   return (A ++ AAAA).filterMap RR.address?
 
 /-! ## What the zones give -/

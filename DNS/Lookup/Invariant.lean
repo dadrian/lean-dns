@@ -320,12 +320,12 @@ theorem complete_of_pair {db : Database} {host : Name} {A AAAA : Result} {first 
 every limit on the work and every choice, if SLIST names only name servers of the zones.
 -/
 theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
-    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name) (choice : Choice) (counter : Nat) :
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (top : Name) (ids : IDs) (choice : Choice) (counter : Nat) :
     (∀ SNAME STYPE state, STYPE = .A ∨ STYPE = .AAAA → SNAME ∈ db.spellings top → Inv db top state.CACHE →
-      Kept db top SNAME state.CACHE (request net.SBELT net.send choice counter SNAME STYPE state)) ∧
+      Kept db top SNAME state.CACHE (request net.SBELT net.send ids choice counter SNAME STYPE state)) ∧
     (∀ SNAME STYPE SLIST state, STYPE = .A ∨ STYPE = .AAAA → SNAME ∈ db.spellings top → Inv db top state.CACHE →
       (∀ host, .server host ∈ SLIST.entries → db.IsServer host) →
-      Kept db top SNAME state.CACHE (ask net.SBELT net.send choice counter SNAME STYPE SLIST state)) := by
+      Kept db top SNAME state.CACHE (ask net.SBELT net.send ids choice counter SNAME STYPE SLIST state)) := by
   have same : ∀ SNAME (state : State), Inv db top state.CACHE →
       Kept db top SNAME state.CACHE (.failure, state) :=
     fun SNAME state inv => ⟨inv, fun _ mem => mem, fun _ => ⟨fun _ half => .inl half, nofun⟩⟩
@@ -376,13 +376,13 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
         have plain := server.not_alias wf
         have h1 := ih_request host .A { state with choices := state.choices + 1 } (.inl rfl)
           (server.spelled top) inv
-        have s1 := (request_safe wf only choice counter).1 host .A
+        have s1 := (request_safe wf only ids choice counter).1 host .A
           { state with choices := state.choices + 1 } (.inl rfl) inv.ok
         have h2 := ih_request host .AAAA _ (.inr rfl) (server.spelled top) h1.1
-        have s2 := (request_safe wf only choice counter).1 host .AAAA _ (.inr rfl) s1.2
-        generalize request net.SBELT net.send choice counter host .A
+        have s2 := (request_safe wf only ids choice counter).1 host .AAAA _ (.inr rfl) s1.2
+        generalize request net.SBELT net.send ids choice counter host .A
           { state with choices := state.choices + 1 } = first at h1 s1 h2 s2 ⊢
-        generalize request net.SBELT net.send choice counter host .AAAA first.2 = second at h2 s2 ⊢
+        generalize request net.SBELT net.send ids choice counter host .AAAA first.2 = second at h2 s2 ⊢
         obtain ⟨A, found1⟩ := first
         obtain ⟨AAAA, found⟩ := second
         dsimp only at h1 s1 h2 s2 ⊢
@@ -411,12 +411,12 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
         · next response sent =>
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
-            have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
+            have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
             have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
               SNAME spelled
-            rw [← algorithm_answer zones SNAME STYPE state.choices] at records
-            generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE state.choices)
-              (NameServer.algorithm zones (query SNAME STYPE state.choices)) = analysis at full ⊢
+            rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at records
+            generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices))
+              (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))) = analysis at full ⊢
             cases analysis with
             | answer result answers =>
               obtain ⟨-, inside, data⟩ := analyze_answer eq
@@ -424,7 +424,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
                 (fun rr mem => (records rr (inside rr mem).1).1)
               refine ⟨inv', fun rr mem => mem_add.2 (.inl mem), fun plain => ?_⟩
               have names := search_plain wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) plain
-              rw [← algorithm_answer zones SNAME STYPE state.choices] at names
+              rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at names
               refine ⟨fun host half => ?_, fun rrs is_data => ?_⟩
               · rcases half.of_add with old | ⟨rr, mem, at_name, -⟩
                 · exact .inl old
@@ -440,7 +440,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
             | «alias» target answers =>
               obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
               have inside : ∀ x ∈ answers,
-                  x ∈ (NameServer.algorithm zones (query SNAME STYPE state.choices)).Answer :=
+                  x ∈ (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))).Answer :=
                 fun x x_mem => (kept x x_mem).1
               have inv' := inv.answers full.2 (fun x x_mem => not_ns_of_type type (records x (inside x x_mem)).2)
                 (fun x x_mem => (records x (inside x x_mem)).1)
