@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ./check.sh          builds the Lean, audits its declarations and checks the clause table of each RFC
-# ./check.sh texts    also fetches each RFC and compares it with the hash at the head of its outline
+# ./check.sh texts    also fetches each RFC and compares it with the head of its outline
 # It prints one line for each stage and ends with PASS or FAIL. A line WARN after a stage is a requirement of an RFC
-# that the Lean does not meet or that is not proved, or an amendment that is not transcribed. It does not fail the check.
+# that the Lean does not meet or that is not proved, or an amendment that is not transcribed or not
+# recorded. It does not fail the check.
 set -uo pipefail
 cd "$(dirname "$0")"
 logs=$(mktemp -d) && trap 'rm -rf "$logs"' EXIT
@@ -35,7 +36,11 @@ declarations() {
 text() { # text DOC
     local url hash
     read -r _ url _ hash < "DNS/RFC/$1/outline.tsv"
-    [[ $(curl -sSf "$url" | sha256sum | cut -c1-64) == "$hash" ]] && echo "$url is the text of the outline"
+    curl -sSf "$url" > "$logs/text" || return 1
+    [[ $(sha256sum < "$logs/text" | cut -c1-64) == "$hash" ]] || { echo "$url has another hash"; return 1; }
+    grep -qxF "$(python3 tools/clauses.py updates "$logs/text")" "DNS/RFC/$1/outline.tsv" ||
+        { echo "the outline has another line \"# updates\" than the text"; return 1; }
+    echo "$url is the text of the outline"
 }
 
 stage words words

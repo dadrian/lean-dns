@@ -69,7 +69,7 @@ DNS/
       Requirements.lean  what the RFC requires of the algorithms, proved: so far only in Rfc2308
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
-                      clauses of later RFCs that amend it
+                      clauses of other RFCs that amend it or that it amends
     Rfc1035.lean, Rfc2181.lean, Rfc2308.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean, Rfc8020.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
@@ -101,12 +101,13 @@ A clause may have several rows, where parts of it are of different kinds. A requ
 break is never "pending", which would look like work that has not started.
 
 The column `departure` records where the Lean departs from the words of the clause, or which reading was taken where
-the text is unclear. The column `amendedBy` points to the clauses of later RFCs that change this one.
+the text is unclear. The column `amendedBy` points to the clauses of later RFCs that change this one, and `amends` to
+the clauses of earlier RFCs that this one changes.
 
 `tools/clauses.py check` fails if a clause of the outline has no row, a step of a defined algorithm has no
 comment, a named declaration does not exist or is of the wrong kind, a row calls a placeholder defined or proved,
 or a declaration of the module is in no row. It also fails if a required row names anything but a theorem of the
-RFC's `Requirements.lean`, or an amendment points to a clause that does not exist. The outline is drafted from the RFC Editor's text file, whose
+RFC's `Requirements.lean`, or a link points to a clause that does not exist. The outline is drafted from the RFC Editor's text file, whose
 SHA-256 heads it, and completed by hand.
 
 ## How requirements are kept track of
@@ -115,10 +116,10 @@ The behaviour of the DNS is spread over RFCs that amend each other, so an algori
 break a later one. RFC 1034, 4.3.2, does not ask for the SOA record in a negative answer, and RFC 2308, 3, does. The
 top-level statement cannot show such a fault, because the resolver does not look at that record. So:
 
-1. **Trace the amendments first.** Before an algorithm is transcribed or changed, look for the clauses of later RFCs
-   that change each of its steps, also in RFCs that are not in the repository. The row of the clause points to them in
-   the column `amendedBy`, as in `Rfc2308:3 Rfc4592:3.3.3` for the name server's algorithm, and its departure says
-   which step each one changes.
+1. **Record each amendment in both tables.** The row of RFC 2308, 2.1, has `Rfc1034:4.3.2` in its column `amends`, and
+   the row of RFC 1034, 4.3.2, has `Rfc2308:2.1` in its column `amendedBy`. An amendment by an RFC that is not in the
+   repository is recorded in the earlier one alone. Before an algorithm is transcribed or changed, look for the later
+   clauses that change each of its steps. The "Updated by" list of its RFC does not name them all.
 2. **Say what is not met.** A requirement that the Lean breaks gets a row "not met" as soon as it is found, before
    it is repaired.
 3. **Prove each requirement by itself.** A "must" on what the algorithms do gets a theorem of its own in
@@ -126,23 +127,39 @@ top-level statement cannot show such a fault, because the resolver does not look
    theorem turns out false, the row is "not met". The first are `nameError_carriesSOA` and `noData_carriesSOA` of
    RFC 2308: a negative answer of the name server carries the SOA record of the zone.
 
-`check.sh` prints a line `WARN` for each requirement that is not met or has no finished theorem, and for each amendment
-of a transcribed clause that is itself pending, not met or in an RFC that is not in the repository. These lines do not
-fail the check: they say what is true of the model, and a check that failed on them would be a reason not to write
-them down. No tool checks that a theorem says what its clause says, or that no "must" was overlooked. Both need a
-reader.
+To add an RFC to the model:
+
+1. Read it, and write its table with the links to the clauses that it amends. The rows may still be pending.
+2. Commit. The check now warns of each amended clause whose row does not link back.
+3. Take up the warnings: look at each amended clause and at what is transcribed from it, link back, and change a row
+   to "not met" where the Lean breaks the new rule. This may give new warnings.
+4. Commit, and go on until only the warnings are left that are meant to stay for now.
+
+`check.sh` prints a line `WARN` for:
+
+- a requirement that is not met or has no finished theorem;
+- an amendment that is in only one of the two tables;
+- a transcribed clause with an amendment that is pending, not met, or in an RFC that is not in the repository;
+- an RFC whose text says at its head that it updates another one here, if no row amends a clause of that one. The
+  numbers after "Updates:" are in the outline, in the line `# updates`. If the RFC was read and changes nothing that
+  matters here, the outline says so and why: `# amends nothing in Rfc1035: REASON`.
+
+These lines do not fail the check: they say what is true of the model and what is left to do, and a check that failed
+on them would be a reason not to write them down. A link to a clause that does not exist fails.
+
+What the check cannot see is an amendment that is in neither table, when the later RFC has another link to the same
+RFC or does not name it at its head. Nor can it tell whether a theorem says what its clause says. Both need a reader.
 
 ## Checking
 
     ./check.sh          # build, audit, clause tables
-    ./check.sh texts    # also fetch each RFC and compare it with the hash in its outline
+    ./check.sh texts    # also fetch each RFC and compare it with the head of its outline
 
 This needs Lean, at the version in [lean-toolchain](lean-toolchain) and installed by
 [elan](https://github.com/leanprover/elan), Python 3 and, for `texts`, curl.
 
 To add an RFC, create `DNS/RFC/RfcN.lean`, draft its outline with `tools/clauses.py outline TEXT URL`, make its
-table with `tools/clauses.py init RfcN`, point to it from the clauses that it amends, and import
-the module in [DNS.lean](DNS.lean).
+table with `tools/clauses.py init RfcN`, and import the module in [DNS.lean](DNS.lean). Then follow the steps above.
 
 ## Credits
 

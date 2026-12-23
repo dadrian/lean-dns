@@ -1,9 +1,9 @@
-clause	kind	leanNames	departure	amendedBy
+clause	kind	leanNames	departure	amendedBy	amends
 1	guidance		
 2	elsewhere		RFC 1035, 3.1, and RFC 2181, 11: the octets of a Label may have any value.
 2.1	omitted		Escapes belong to master files and other text, which are outside the scope.
 2.2	omitted		Examples of the escapes of 2.1.
-3	defined	foldCase foldLabel foldName	By case folding, which the text offers as one way to implement the rule. The instances of Setoid for Label and Name make this the meaning of ≈.
+3	defined	foldCase foldLabel foldName	By case folding, which the text offers as one way to implement the rule. The instances of Setoid for Label and Name make this the meaning of ≈.		Rfc1034:3.1 Rfc1034:4.3.2 Rfc1034:5.3.3 Rfc1035:2.3.3 Rfc1035:3.1
 3	proved	foldCase_eq_iff	Case folding gives the matches that the rule requires, and no others.
 3.1	elsewhere		RFC 1035, 3.1, for ASCII labels, and 4.1.4 for indirect labels.
 3.2	omitted		Extended label types are outside the scope.

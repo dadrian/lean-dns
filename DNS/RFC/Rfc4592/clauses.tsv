@@ -1,4 +1,4 @@
-clause	kind	leanNames	departure	amendedBy
+clause	kind	leanNames	departure	amendedBy	amends
 1	pending		
 1.1	pending		
 1.2	pending		
@@ -15,15 +15,15 @@ clause	kind	leanNames	departure	amendedBy
 2.2	pending		
 2.2.1	pending		
 2.2.2	pending		
-2.2.3	defined	Zone.Exists	The tree of a zone is not a type: a name is in it if it is at or below the origin. Records of the zone that are not authoritative, such as glue, count as owned, as the text says of the NS records at a cut.
+2.2.3	defined	Zone.Exists	The tree of a zone is not a type: a name is in it if it is at or below the origin. Records of the zone that are not authoritative, such as glue, count as owned, as the text says of the NS records at a cut.		Rfc1034:4.3.2 Rfc1034:4.3.3
 2.3	pending		
 3	pending		
 3.1	pending		
-3.2	elsewhere		Rfc1034.NameServer.search, in DNS/RFC/Rfc1034/Algorithms.lean: the matching ends in exactly one of the parts a, b and c, and does not depend on QTYPE.
+3.2	elsewhere		Rfc1034.NameServer.search, in DNS/RFC/Rfc1034/Algorithms.lean: the matching ends in exactly one of the parts a, b and c, and does not depend on QTYPE.		Rfc1034:4.3.2
 3.3	elsewhere		Part c of Rfc1034.NameServer.search, which looks for the closest encloser and then only at the source of synthesis.
-3.3.1	defined	Zone.IsClosestEncloser Zone.IsSourceOfSynthesis	The closest encloser is given as the existing name at or above the query name that is below every other such name, which is the one that matches the most labels. That the source of synthesis exists is not part of its definition here: if it does not exist, no record is at it.
+3.3.1	defined	Zone.IsClosestEncloser Zone.IsSourceOfSynthesis	The closest encloser is given as the existing name at or above the query name that is below every other such name, which is the one that matches the most labels. That the source of synthesis exists is not part of its definition here: if it does not exist, no record is at it.		Rfc1034:4.3.2 Rfc1034:4.3.3
 3.3.2	pending		
-3.3.3	required		Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The proof of the lookup uses this for a well-formed database (search_spec in DNS/Lookup/NameServer.lean), but it has no theorem of its own.
+3.3.3	required		Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The proof of the lookup uses this for a well-formed database (search_spec in DNS/Lookup/NameServer.lean), but it has no theorem of its own.		Rfc1034:4.3.2
 4	pending		
 4.1	pending		
 4.2	elsewhere		DNS/Host.lean requires that no wildcard domain name owns an NS record (Database.WellFormed).
