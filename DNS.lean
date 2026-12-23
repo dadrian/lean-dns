@@ -17,6 +17,7 @@ import DNS.Lookup.Names
 import DNS.Lookup.Zones
 import DNS.Lookup.NameServer
 import DNS.Lookup.Response
+import DNS.RFC.Rfc4592.Requirements
 import DNS.RFC.Rfc6604.Requirements
 import DNS.Lookup.Safety
 import DNS.Lookup.Levels

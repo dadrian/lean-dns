@@ -1,0 +1,83 @@
+import DNS.RFC.Rfc1034.Algorithms
+import DNS.Lookup.NameServer
+
+/-!
+# RFC 4592: what it requires of the algorithms
+
+This file is part of the module of RFC 4592, and its clauses are in the same table. Each theorem that is not private
+is a requirement of the text on the behaviour of the algorithms in `DNS/RFC/Rfc1034/Algorithms.lean`.
+
+It uses the lemmas on steps 2 and 3 of the name server in `DNS/Lookup/NameServer.lean`, which is ours.
+-/
+namespace DNS.RFC.Rfc4592
+open Rfc1034 NameServer
+
+private theorem cname_of_type {rr : RR} (h : rr.TYPE = .CNAME) : ∃ target, rr.RDATA = .CNAME target := by
+  obtain ⟨_, _, _, data⟩ := rr
+  cases data <;> first | exact ⟨_, rfl⟩ | cases h
+
+/--
+3.3.3: if the name in the question does not exist in the zone, and the data at the source of synthesis is a CNAME,
+and QTYPE doesn't match CNAME, then the name server copies the CNAME record into the answer section with the owner
+changed to QNAME, changes QNAME to the canonical name and goes back to step 1: the rest of the answer section is
+what steps 2 to 4 find for the canonical name, with one alias less to follow.
+
+`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c. `source` says
+that a CNAME record is at the source of synthesis. The record that is copied is one of those: a zone should have only
+one (RFC 1034, 3.6.2).
+-/
+theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Header.OPCODE = .QUERY)
+    (type : query.Question.QTYPE ≠ .CNAME) {zone : Zone}
+    (nearest : nearestZone zones query.Question.QCLASS query.Question.QNAME = some zone)
+    (authority : Zone.IsAuthoritativeFor zone query.Question.QNAME)
+    (missing : ¬ Zone.Exists zone query.Question.QNAME)
+    (source : ∃ rr ∈ zone.RRs, Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.TYPE = .CNAME) :
+    ∃ rr ∈ zone.RRs, ∃ target aliases,
+      Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.RDATA = .CNAME target ∧
+      (algorithm zones query).Answer = { rr with NAME := query.Question.QNAME } ::
+        (search zones query.Question.QTYPE query.Question.QCLASS aliases target).Answer ∧
+      aliases + 1 = (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) := by
+  obtain ⟨rr0, mem0, source0, type0⟩ := source
+  have answer : (algorithm zones query).Answer = (search zones query.Question.QTYPE query.Question.QCLASS
+      ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) query.Question.QNAME).Answer := by
+    unfold algorithm
+    simp [opcode]
+  rw [answer]
+  have zone_mem : zone ∈ zones := (nearestZone_eq_some nearest).1
+  have pos : 0 < (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) :=
+    List.countP_pos_iff.2 ⟨rr0, List.mem_flatMap.2 ⟨zone, zone_mem, mem0⟩, by simpa using type0⟩
+  obtain ⟨n, count_eq⟩ : ∃ n, (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) = n + 1 :=
+    ⟨(zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) - 1, by omega⟩
+  have no_cut : ((ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name) = none := by
+    cases h : (ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name with
+    | none => rfl
+    | some cut =>
+      obtain ⟨is_cut, below⟩ := cut_eq_some h
+      exact absurd below ((Zone.isAuthoritativeFor_iff.1 authority).2 cut is_cut)
+  obtain ⟨s, source_eq⟩ : ∃ s, sourceOfSynthesis zone query.Question.QNAME = some s := by
+    cases h : sourceOfSynthesis zone query.Question.QNAME with
+    | none => exact absurd source0 (sourceOfSynthesis_eq_none h _)
+    | some s => exact ⟨s, rfl⟩
+  have at_s := (sourceOfSynthesis_eq_some source_eq rr0.NAME).1 source0
+  have any : (zone.RRs.any fun rr => s <:+ Rfc4343.foldName rr.NAME) = true :=
+    List.any_eq_true.2 ⟨rr0, mem0, by simp [at_s]⟩
+  obtain ⟨alias, found⟩ : ∃ alias, ((zone.RRs.filter fun rr => Rfc4343.foldName rr.NAME = s).map
+      ({ · with NAME := query.Question.QNAME })).find? (·.TYPE = .CNAME) = some alias :=
+    Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨renamed rr0 query.Question.QNAME,
+      List.mem_map.2 ⟨rr0, List.mem_filter.2 ⟨mem0, decide_eq_true at_s⟩, rfl⟩, decide_eq_true type0⟩)
+  obtain ⟨rr, rr_mem, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some found)
+  simp only [List.mem_filter, decide_eq_true_eq] at rr_mem
+  have alias_type : rr.TYPE = .CNAME := by
+    have := List.find?_some found
+    exact of_decide_eq_true this
+  obtain ⟨target, cname⟩ := cname_of_type alias_type
+  have target_eq : CNAME? { rr with NAME := query.Question.QNAME } = some target := by
+    obtain ⟨_, _, _, data⟩ := rr
+    simp only at cname
+    subst cname
+    rfl
+  refine ⟨rr, rr_mem.1, target, n, (sourceOfSynthesis_eq_some source_eq rr.NAME).2 rr_mem.2, cname, ?_, count_eq.symm⟩
+  rw [count_eq, search]
+  simp only [nearest, no_cut, missing, ↓reduceIte, source_eq, Option.bind_some, any, type, found, target_eq]
+
+end DNS.RFC.Rfc4592
