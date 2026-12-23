@@ -13,7 +13,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 3.1	defined	Label Name labelOctets nameOctets	Without compression, which is 4.1.4. The null label is implicit in Name and explicit in nameOctets. The comparison is in RFC 4343, 3.	Rfc4343:3
 3.1	proved	nameOctets_length_le	Name states the limit as a sum over its labels, and this shows that the sum is the length of the octets.
 3.2	guidance		
-3.2.1	defined	RR RR.TYPE RDATA	The fields as values, whose octets are in 4.1.3. The type is not a field, because the RDATA determines it. TTL is unsigned, by RFC 2181, 8. That SOA records have a zero TTL is not required, since RFC 2181, 7.2, withdraws it.	Rfc1123:6.1.2.1 Rfc2181:7.2 Rfc2181:8
+3.2.1	defined	RR RR.TYPE RDATA	The fields as values, whose octets are in 4.1.3. The type is not a field, because the RDATA determines it. TTL is unsigned, by RFC 2181, 8. That SOA records have a zero TTL is not required, since RFC 2181, 7.2, withdraws it.	Rfc1123:6.1.2.1 Rfc2181:7.2 Rfc2181:8 Rfc8767:4
 3.2.2	defined	TYPE TYPE.value	Only A, NS, CNAME and SOA. The other types are outside the scope, and a record of such a type cannot be written. AAAA is from RFC 3596, 2.1.	Rfc3596:2.1
 3.2.3	defined	Question	The field QTYPE, which is a TYPE. AXFR, MAILB, MAILA and * are left out, by RFC 1034, 3.7.1.
 3.2.4	defined	CLASS CLASS.value	
@@ -41,12 +41,12 @@ clause	kind	leanNames	departure	amendedBy	amends
 4	guidance		
 4.1	defined	Message messageOctets HasAt IsMessage	messageOctets does not use compression, and is none if a section has more than 65535 records. IsMessage is a relation, because a program may use pointers or not. It does not limit the size. No octets may follow the last record, which the text does not say.
 4.1	proved	isMessage_messageOctets IsMessage.unique	
-4.1.1	defined	Header OPCODE RCODE opcodeValue rcodeValue flags headerOctets Failure Failure.response	The counts are not fields of a Header, since they are the lengths of the sections, and Z is not one, since it must be zero. IsMessage does not read a message where Z is not zero, or where OPCODE or RCODE has a reserved value. Failure is the two response codes by which a server declines a query, for the statement in DNS/Host.lean.	Rfc1123:6.1.2.3 Rfc6604:2.1
+4.1.1	defined	Header OPCODE RCODE opcodeValue rcodeValue flags headerOctets Failure Failure.response	The counts are not fields of a Header, since they are the lengths of the sections, and Z is not one, since it must be zero. IsMessage does not read a message where Z is not zero, or where OPCODE or RCODE has a reserved value. Failure is the two response codes by which a server declines a query, for the statement in DNS/Host.lean. IQUERY is obsolete, by RFC 3425, 3.	Rfc1123:6.1.2.3 Rfc3425:3 Rfc6604:2.1
 4.1.1	proved	octets_inj	Ours, to show that octets determine a message.
-4.1.2	defined	Question questionOctets IsQuestion	A message has exactly one question, so QDCOUNT is 1.
+4.1.2	defined	Question questionOctets IsQuestion	A message has exactly one question, so QDCOUNT is 1. RFC 9619, 4, makes that the most that a message may have.	Rfc9619:4
 4.1.3	defined	rdataOctets rrOctets	The form without compression, which a program is free to send. The octets of a TTL are by RFC 2181, 8, and those of an AAAA record by RFC 3596, 2.2. RDLENGTH is not cut, by rdataOctets_length_lt. That a record with a zero TTL is not cached is left out, since time is not modelled.	Rfc2181:8 Rfc3596:2.2
 4.1.3	proved	rdataOctets_length_lt octets_length	
-4.1.3	defined	IsRDATA IsRR IsSection	The form with names that may be compressed. A record of a type or class that has no name here is not read, and so neither is a message that has one.
+4.1.3	defined	IsRDATA IsRR IsSection	The form with names that may be compressed. A record of a type or class that has no name here is not read, and so neither is a message that has one. The TTL field is read by RFC 8767, 4, which takes a value with the high-order bit set as positive: the TTL is then the highest that there is.	Rfc8767:4
 4.1.4	defined	pointerOctets Represents	A relation between the octets of a message and the labels of a name, not a way to compress. A "prior" occurrence is read as an offset before the pointer itself. The limit of 255 octets is that of Name, so labels that exceed it are represented but are no Name. That a pointer is used only where the format is not specific to a class is left out: the formats within the scope that hold a name are the same in all classes. RFC 1123, 6.1.2.4, has name servers use compression in responses.	Rfc1123:6.1.2.4
 4.1.4	proved	represents_nameOctets Represents.unique	
 4.2	omitted		The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.
@@ -64,10 +64,10 @@ clause	kind	leanNames	departure	amendedBy	amends
 6.1.3	guidance		
 6.2	elsewhere		RFC 1034, 4.3.2, for the algorithm, and RFC 2181, 9, for a truncation that starts at the end. That duplicates may be left out of the additional section is an option, which RFC 2181, 5.5, makes a rule. The floor that the MINIMUM field sets on a TTL is withdrawn by RFC 2308, 4. QCLASS=* is outside the scope.	Rfc2181:5.5 Rfc2181:9 Rfc2308:4
 6.3	omitted		Zones do not change in the model, so they are neither refreshed nor transferred.
-6.4	omitted		Inverse queries are optional and outside the scope.
-6.4.1	omitted		Inverse queries are optional and outside the scope.
-6.4.2	omitted		Inverse queries are optional and outside the scope.
-6.4.3	omitted		Inverse queries are optional and outside the scope.
+6.4	omitted		Inverse queries are obsolete, by RFC 3425, 3.	Rfc3425:3
+6.4.1	omitted		Inverse queries are obsolete, by RFC 3425, 3.	Rfc3425:3
+6.4.2	omitted		Inverse queries are obsolete, by RFC 3425, 3.	Rfc3425:3
+6.4.3	omitted		Inverse queries are obsolete, by RFC 3425, 3.	Rfc3425:3
 6.5	guidance		
 7	guidance		
 7.1	elsewhere		RFC 1034, 5.3.3: Resolver.request and Resolver.ask count the work of a request down from a limit, and a request for the addresses of a name server starts with a lower counter. The rest is guidance. RFC 1123, 6.1.3.3, makes the limit a requirement.	Rfc1123:6.1.3.3

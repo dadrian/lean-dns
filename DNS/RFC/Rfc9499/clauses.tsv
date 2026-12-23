@@ -1,0 +1,24 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	elsewhere		RFC 1034, 3.1 and 3.6.2: Name, Label, IsSubdomain and CNAME?. Names that are not in the DNS, and the ways to print a name, are outside the scope.
+3	elsewhere		RFC 1035, 4.1.1, for the response codes: RCODE. NODATA is Rfc2308.IsNoData. REFUSED and the others have the names of the text of RFC 1035.
+4	defined	original IsEffective IsFinal	The three meanings of QNAME. In RFC 1034, 4.3.2, the QNAME of a Question is QNAME (original), and that of NameServer.search is QNAME (effective).		Rfc2308:1
+4	proved	isFinal_iff	
+4	elsewhere		Referrals: Rfc2308.IsReferral and step 3b of RFC 1034, 4.3.2. The name server sends no upward referral: it gives an empty response where it holds no zone above the name.
+5	elsewhere		RFC 1034, 3.6, for resource records, and RFC 2181, 5 and 8, for the RRset and the TTL. The text quotes the TTL of RFC 2181, 8, and does not mention RFC 8767, 4. EDNS and master files are outside the scope.
+6	elsewhere		RFC 1034, 4.3.2 and 5.3.3: the name server is an authoritative-only server, and the resolver performs iterative resolution. Its SBELT is the root hints.
+6	omitted		Forwarders, stub resolvers, zone transfers, anycast and encrypted transports are outside the scope.		Rfc2308:1
+7	defined	IsSibling IsUnrelated	In-domain is Rfc9471.IsInDomain. A sibling domain here is any name in the parent zone outside the child, where RFC 9471, 2.2, asks for another zone that the parent delegates.
+7	proved	one_relationship isSibling_of_glue table	
+7	elsewhere		RFC 1034, 4.2, for zones, cuts and authoritative data, and RFC 4592, 2.2.2, for empty non-terminals.
+8	elsewhere		RFC 4592, 2.1.1 and 3.3.1. The terms of RFC 5155 belong to DNSSEC.
+9	omitted		The registration of names is outside the scope.
+10	omitted		DNSSEC is outside the scope.
+11	omitted		DNSSEC is outside the scope.
+12	guidance		
+13	guidance		
+14	guidance		
+14.1	guidance		
+14.2	guidance		
+A	elsewhere		4 and 6, for QNAME and the forwarder. The third definition belongs to DNSSEC.
+B	guidance		

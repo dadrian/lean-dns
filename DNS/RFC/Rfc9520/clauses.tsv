@@ -1,0 +1,26 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+1.1	guidance		
+1.2	guidance		
+1.3	guidance		
+2	elsewhere		RFC 1034, 5.3.3: a response that is not useful is Resolver.Analysis.bizarre, and a request for which no server gives a useful one is Resolver.Result.failure.
+2.1	elsewhere		RFC 8767, 4: otherRCODE_keepsCache, for every RCODE other than NOERROR and NXDOMAIN.
+2.2	elsewhere		RFC 8767, 4: otherRCODE_keepsCache.
+2.3	elsewhere		RFC 1123, 6.1.3.3: silence_fails. How long a resolver waits is not modelled.
+2.4	elsewhere		RFC 1123, 6.1.3.3: work_bounded. DNS/Example.lean has two zones that need each other's name servers.
+2.5	elsewhere		RFC 1034, 5.3.3: the counter of a request runs out in a loop, and the request fails. DNAME is outside the scope.
+2.6	omitted		DNSSEC is outside the scope.
+2.7	elsewhere		RFC 8767, 4: otherRCODE_keepsCache. EDNS is outside the scope.
+3	guidance		
+3.1	not met		At most three queries for the same name, class and type may be sent to an address that does not respond. The resolver of RFC 1034, 5.3.3, asks once for each entry of SLIST, and the same address may be in more than three: when several name servers of a zone have one address, or when a server is listed for several zones on the way down.		Rfc1034:5.3.3
+3.1	defined	Examples.rootServer Examples.unresponsive Examples.delegation Examples.www Examples.send Examples.request	An example of the fault, which is ours.
+3.1	proved	Examples.sent_fourTimes	
+3.2	not met		A resolver must have a cache of resolution failures. That of RFC 1034, 5.3.3, has none, so a request may look for the address of the same name server again after it failed to find it. How long a failure is cached needs time, which is not modelled. No time passes during a request, so within one a failure could be kept without it.		Rfc1034:5.3.3 Rfc2308:7 Rfc2308:7.1 Rfc2308:7.2
+3.3	not met		That a zone whose servers all fail to respond is remembered: see 3.2. A request does not go back to the servers of the parent zone, but the request for the address of another name server may ask them again.		Rfc4697:2.1.1
+3.4	omitted		DNSSEC is outside the scope.
+4	guidance		
+5	guidance		
+6	guidance		
+7	guidance		
+7.1	guidance		
+7.2	guidance		

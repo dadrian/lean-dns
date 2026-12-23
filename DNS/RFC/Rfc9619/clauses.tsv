@@ -1,0 +1,12 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	guidance		
+3	guidance		
+4	proved	QDCOUNT_eq_one	A message of the model has exactly one question (Message), so a QDCOUNT of zero, which the text allows, cannot be written: DNS cookies and zone transfers, which use it, are outside the scope.		Rfc1034:4.3.2 Rfc1035:4.1.2
+4	omitted		The response FORMERR to a query with more questions. By QDCOUNT_eq_one such octets are no Message, and the name server of RFC 1034, 4.3.2, is given a Message. Middleboxes are outside the scope.
+5	guidance		
+6	guidance		
+7	guidance		
+7.1	guidance		
+7.2	guidance		
+A	guidance		
