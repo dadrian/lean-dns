@@ -67,7 +67,7 @@ DNS/
     Rfc1034/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
-      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1035, Rfc1123, Rfc2181, Rfc2308,
+      Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181, Rfc2308,
                       Rfc4592, Rfc6604 and Rfc9471
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
                       (Examples.lean in Rfc4592 and Rfc9471 is the same for those texts)

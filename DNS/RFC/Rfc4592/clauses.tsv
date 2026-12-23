@@ -37,7 +37,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 4.6	omitted		DNSSEC is outside the scope.
 4.7	omitted		DNSSEC is outside the scope.
 4.8	omitted		DNSSEC is outside the scope.
-4.9	required		Part c of Rfc1034.NameServer.search takes the records at the source of synthesis if it exists, so an empty non-terminal there gives an empty answer without a name error.
+4.9	required	emptyNonTerminal_noData	Part c of Rfc1034.NameServer.search takes the records at the source of synthesis if it exists, so an empty non-terminal there gives an empty answer without a name error.
 5	guidance		
 6	guidance		
 6.1	guidance		
