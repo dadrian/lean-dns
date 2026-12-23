@@ -237,7 +237,7 @@ inductive Analysis where
   | answer (result : Result) (answers : List RR)
   /-- 4b: the response contains a better delegation, of which these are the records to cache. -/
   | delegation (rrs : List RR)
-  /-- 4c: the response shows a CNAME that is not the answer itself. `answers` are the records to cache. -/
+  /-- 4c: the response shows a CNAME that is not the answer itself. `answers` are the CNAME records to cache. -/
   | alias (target : Name) (answers : List RR)
   /-- 4d: the response shows a server failure or other bizarre contents. -/
   | bizarre
@@ -254,17 +254,25 @@ def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Messag
   -- 7.4, and RFC 2181, 9). The resolver has no other way to ask the same server, so it goes on with the others.
   else if header.TC then .bizarre
   else if header.AA then
+    let Answer := response.Answer.filter (·.CLASS = .IN)
+    -- Of the answer section of an authoritative response, only the records at SNAME are taken to be authoritative:
+    -- when SNAME is an alias, the other records may have come from the server's cache (RFC 2181, 5.4.1).
+    let alias := (Answer.filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME?
+    let CNAMEs := Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = .CNAME
     match header.RCODE with
-    -- 4a. A name error from an authoritative server.
-    | .NameError => .answer .nameError []
+    | .NameError =>
+      match alias with
+      -- 4c. The name error is that of the canonical name (RFC 6604, 3), for which the resolver asks again.
+      | some target => .alias target CNAMEs
+      -- 4a. A name error from an authoritative server.
+      | none => .answer .nameError []
     | .NoError =>
-      let Answer := response.Answer.filter (·.CLASS = .IN)
       let data := Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = STYPE
       -- 4a. The required data from an authoritative server.
-      if ¬ data.isEmpty then .answer (.data data) Answer
-      else match (Answer.filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME? with
+      if ¬ data.isEmpty then .answer (.data data) data
+      else match alias with
         -- 4c.
-        | some target => .alias target Answer
+        | some target => .alias target CNAMEs
         -- 4a. The name exists and has no data of the type, on the word of an authoritative server.
         | none => if response.Answer.isEmpty then .answer (.data []) [] else .bizarre
     -- 4d.
@@ -362,7 +370,8 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         | .delegation rrs =>
           let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs }
           ask SBELT send choice counter SNAME STYPE (bestServers SBELT state.CACHE SNAME) state
-        -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1.
+        -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1. Nothing is cached for the
+        -- canonical name (RFC 2181, 5.4.1), so step 1 finds at most CNAME records for it, and step 2 asks.
         | .alias target answers =>
           request SBELT send choice counter target STYPE
             { next with CACHE.answers := CACHE.add next.CACHE.answers answers }

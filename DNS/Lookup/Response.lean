@@ -57,6 +57,13 @@ theorem Rec.filter {db : Database} (wf : db.WellFormed) {answers : List RR} {rr 
   exact ⟨mem, (congrArg RR.CLASS eq.2).trans
     (((wf.zone _ authority.1.mem).CLASS rr0 gives.1).trans (wf.internet _ authority.1.mem))⟩
 
+/-- A CNAME record that may be kept is an alias of the database, whatever else the cache has. -/
+theorem Rec.of_cname {db : Database} {a : List RR} {rr : RR} (h : Rec db a rr) (type : rr.TYPE = .CNAME)
+    (b : List RR) : Rec db b rr := by
+  rcases h with alias | ⟨zone, -, plain, ⟨rr0, gives, eq⟩, -⟩
+  · exact .inl alias
+  · exact absurd (by rw [eq, renamed_type] at type; exact type) (plain rr0 gives)
+
 theorem CacheOK.filter {db : Database} (wf : db.WellFormed) {answers : List RR} (h : CacheOK db answers) :
     CacheOK db (answers.filter (·.CLASS = .IN)) :=
   fun rr mem => (h rr (List.mem_filter.1 mem).1).filter wf
@@ -175,29 +182,32 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
     obtain ⟨rr, gives, -⟩ :=
       (wf.hasAddress_iff_gives authority (fun rr0 gives => absurd gives (nothing rr0)) a).1 has
     exact nothing rr gives
-  · cases nameError with
-    | true =>
-      -- The name is an alias for a name that does not exist: a name error (RFC 6604, 3).
-      obtain ⟨target', isAlias', missing'⟩ := missing rfl
-      simp [analyze, respond, query]
-      exact ⟨fun a => by rw [wf.hasAddress_of_alias isAlias']; exact missing'.no_address wf a,
-        fun _ mem => absurd mem List.not_mem_nil⟩
-    | false =>
-    simp [analyze, respond, query, cls]
-    have no_rest : ∀ x ∈ rest, ¬ x.NAME ≈ SNAME := by
+  · have no_rest : ∀ x ∈ rest, ¬ x.NAME ≈ SNAME := by
       intro x mem at_s
       rcases chain.names x mem with at_target | ⟨other, trans, at_other⟩
       · exact wf.noLoop _ _ (.single isAlias) (Setoid.trans (Setoid.symm at_s) at_target)
       · exact wf.noLoop _ _ (.trans (.single isAlias) trans) (Setoid.trans (Setoid.symm at_s) at_other)
-    have ok : CacheOK db (rr :: rest.filter (·.CLASS = .IN)) := by
-      have := (Chain.alias at_name cls cname isAlias chain).cacheOK.filter wf
-      simpa [cls] using this
-    split
-    · next h =>
-      obtain ⟨x, mem, -, at_s, -⟩ := h fun _ type => ne (type.symm.trans (type_of_cname? cname))
-      exact absurd at_s (no_rest x mem)
-    · simp only [List.filter_cons, at_name, decide_true, ↓reduceIte, List.findSome?_cons, cname]
-      exact ⟨isAlias, ok⟩
+    have type_rr := type_of_cname? cname
+    -- Of the answer section, the resolver keeps the CNAME record at SNAME alone (RFC 2181, 5.4.1).
+    have ok : ∀ l : List RR, (∀ x ∈ l, x ∈ rr :: rest ∧ x.TYPE = .CNAME) → CacheOK db l := fun l sub x mem =>
+      ((Chain.alias at_name cls cname isAlias chain).cacheOK x (sub x mem).1).of_cname (sub x mem).2 _
+    have kept : ∀ x, x ∈ List.filter (fun rr => decide (rr.NAME ≈ SNAME) && decide (rr.TYPE = TYPE.CNAME))
+        (rr :: List.filter (fun x => decide (x.CLASS = CLASS.IN)) rest) → x ∈ rr :: rest ∧ x.TYPE = .CNAME := by
+      intro x mem
+      simp only [List.mem_filter, List.mem_cons, decide_eq_true_eq, Bool.and_eq_true] at mem
+      exact ⟨List.mem_cons.2 (mem.1.imp id (·.1)), mem.2.2⟩
+    have first : List.findSome? CNAME? (List.filter (fun rr => decide (rr.NAME ≈ SNAME))
+        (rr :: List.filter (fun x => decide (x.CLASS = CLASS.IN)) rest)) = some target := by
+      simp only [List.filter_cons, at_name, decide_true, ↓reduceIte, List.findSome?_cons, cname]
+    cases nameError <;> simp [analyze, respond, query, cls]
+    · split
+      · next h =>
+        obtain ⟨x, mem, -, at_s, -⟩ := h fun _ type => ne (type.symm.trans type_rr)
+        exact absurd at_s (no_rest x mem)
+      · rw [first]
+        exact ⟨isAlias, ok _ kept⟩
+    · rw [first]
+      exact ⟨isAlias, ok _ kept⟩
   · simp [analyze, respond, query]
     have key : ∀ a, (∃ rr ∈ Answer, rr.address? = some a) ↔ db.HasAddress SNAME a ∧ a.TYPE = STYPE := by
       intro a
@@ -217,8 +227,11 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
       exact (congrArg RR.CLASS eq).trans
         (((wf.zone _ authority.1.mem).CLASS rr0 gives.1).trans (wf.internet _ authority.1.mem))
     have ok : CacheOK db (Answer.filter (·.CLASS = .IN)) := (Chain.data authority plain data).cacheOK.filter wf
+    have same : List.filter (fun a => decide (a.NAME ≈ SNAME) && decide (a.TYPE = STYPE) && decide (a.CLASS = .IN))
+        Answer = Answer.filter (·.CLASS = .IN) :=
+      List.filter_congr fun x mem => by simp [(data.1 x mem).1, (data.1 x mem).2.1]
     split
-    · refine ⟨fun a => ?_, ok⟩
+    · refine ⟨fun a => ?_, same ▸ ok⟩
       rw [← key a]
       constructor
       · rintro ⟨rr, mem, address⟩
