@@ -16,12 +16,12 @@ clause	kind	leanNames	departure	amendedBy	amends
 6.1.3	guidance		
 6.1.3.1	elsewhere		RFC 1034, 5.3.3, for a full-service resolver. SBELT may have any number of servers.
 6.1.3.1	omitted		That the cache is kept from one request to the next, and that information in it times out: time is not modelled, and each request starts from an empty cache (RFC 1034, 5.3.2). Concurrent requests and stub resolvers are outside the scope.
-6.1.3.2	not met		Truncated responses must not be cached and used so that the fact that they are truncated is lost. Resolver.analyze, of RFC 1034, 5.3.3, does not look at TC, and gives the records of such a response to be cached and returned. No name server of the model truncates a response. RFC 1035, 7.4, asks for the same.		Rfc1034:5.3.3 Rfc1035:7.4
-6.1.3.2	omitted		The choice between UDP and TCP, broadcast and multicast. The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.		Rfc1035:4.2
+6.1.3.2	not met		Truncated responses must not be cached and used so that the fact that they are truncated is lost. Resolver.analyze, of RFC 1034, 5.3.3, does not look at TC, and gives the records of such a response to be cached and returned. No name server of the model truncates a response. RFC 1035, 7.4, asks for the same. RFC 2181, 9, has the client ignore a response with TC set.	Rfc2181:9	Rfc1034:5.3.3 Rfc1035:7.4
+6.1.3.2	omitted		The choice between UDP and TCP, broadcast and multicast. The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.
 6.1.3.3	required	work_bounded silence_fails	(1), finite bounds, and (2), a soft error when no response comes. The bound counts the choices of the resolver, which makes one for each query that it sends and for each name server whose addresses it looks for. It is far above what a request needs.		Rfc1034:5.3.3 Rfc1035:7.1
 6.1.3.3	omitted		(3) to (6): to cache failures and negative answers from one request to the next, and to space out the retries of a query. Time is not modelled, and the resolver sends no query twice to an entry of SLIST. RFC 2308, 5, has what may be cached of a negative answer.
 6.1.3.4	omitted		The order of the addresses that lookup gives is left open, in DNS/Host.lean.
-6.1.3.5	omitted		Types other than those of TYPE are outside the scope, and a record of another type cannot be written.
+6.1.3.5	omitted		Types other than those of TYPE are outside the scope, and a record of another type cannot be written.	Rfc2181:11
 6.1.3.6	omitted		Types other than those of TYPE are outside the scope, MD and MF among them.
 6.1.3.7	required		The resolver must go on to serve the part of the name space that it can reach, when root servers or others are unavailable, with temporary failures for the rest. Resolver.ask goes on with the other servers of SLIST, and fails when none is left. lookup_eq_addresses does not show this: its hypothesis Network.Serves, in DNS/Host.lean, asks for a server that works for every zone of the database, and not only for those that the lookup needs.
 6.1.3.8	omitted		Host tables are outside the scope.
