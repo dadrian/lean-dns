@@ -152,7 +152,9 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
     (spec : (found.authoritative = false ∧ found.nameError = false ∧ found.Answer = []) ∨
       (found.authoritative = true ∧ found.nameError = true ∧ found.Answer = [] ∧
         ∃ zone, db.IsAuthority SNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone SNAME rr0) ∨
-      (found.authoritative = true ∧ found.nameError = false ∧ ∃ rr target rest, found.Answer = rr :: rest ∧
+      (found.authoritative = true ∧
+        (found.nameError = true → ∃ target, db.IsAlias SNAME target ∧ Missing db target) ∧
+        ∃ rr target rest, found.Answer = rr :: rest ∧
         rr.NAME ≈ SNAME ∧ rr.CLASS = .IN ∧ CNAME? rr = some target ∧ db.IsAlias SNAME target ∧
         Chain db STYPE target rest) ∨
       (found.authoritative = true ∧ found.nameError = false ∧ ∃ zone, db.IsAuthority SNAME zone ∧
@@ -162,7 +164,7 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
   obtain ⟨authoritative, nameError, Answer, Authority, Additional'⟩ := found
   dsimp only at spec
   rcases spec with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, zone, authority, nothing⟩ |
-    ⟨rfl, rfl, rr, target, rest, rfl, at_name, cls, cname, isAlias, chain⟩ |
+    ⟨rfl, missing, rr, target, rest, rfl, at_name, cls, cname, isAlias, chain⟩ |
     ⟨rfl, rfl, zone, authority, plain, data⟩
   · simp [analyze, respond, query]
     split
@@ -173,7 +175,15 @@ theorem analyze_respond {db : Database} (wf : db.WellFormed) {STYPE : TYPE} (ne 
     obtain ⟨rr, gives, -⟩ :=
       (wf.hasAddress_iff_gives authority (fun rr0 gives => absurd gives (nothing rr0)) a).1 has
     exact nothing rr gives
-  · simp [analyze, respond, query, cls]
+  · cases nameError with
+    | true =>
+      -- The name is an alias for a name that does not exist: a name error (RFC 6604, 3).
+      obtain ⟨target', isAlias', missing'⟩ := missing rfl
+      simp [analyze, respond, query]
+      exact ⟨fun a => by rw [wf.hasAddress_of_alias isAlias']; exact missing'.no_address wf a,
+        fun _ mem => absurd mem List.not_mem_nil⟩
+    | false =>
+    simp [analyze, respond, query, cls]
     have no_rest : ∀ x ∈ rest, ¬ x.NAME ≈ SNAME := by
       intro x mem at_s
       rcases chain.names x mem with at_target | ⟨other, trans, at_other⟩
@@ -240,15 +250,15 @@ theorem analyze_honest {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) (SNAME : Name)
     (count : Int) (n : Nat) :
     AnalysisGood db SNAME STYPE
-      (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).authoritative
+      (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).authoritative
       (analyze SNAME STYPE count (query SNAME STYPE n) (NameServer.algorithm zones (query SNAME STYPE n))) := by
   have ne : STYPE ≠ .CNAME := by rcases type with rfl | rfl <;> decide
-  have spec := search_spec wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME
+  have spec := search_spec wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME
   have eq : NameServer.algorithm zones (query SNAME STYPE n) =
       respond (query SNAME STYPE n)
-        (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME)
-        ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).Additional ++
-          ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true SNAME).Answer.filterMap
+        (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME)
+        ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Additional ++
+          ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Answer.filterMap
             NSDNAME?).flatMap (addresses zones .IN)) := by
     rfl
   rw [eq]

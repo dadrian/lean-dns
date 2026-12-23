@@ -274,6 +274,20 @@ example :
       missing.Header.AA = true ∧ missing.Header.RCODE = .NameError ∧ missing.Authority = [soa a] := by
   decide +kernel
 
+/-- A zone in which `www.a` is an alias for `x.a`, which does not exist. -/
+def danglingZone : Zone := ⟨a, .IN, [soa a, ⟨wwwA, .IN, 0, .CNAME xA⟩]⟩
+
+open Resolver in
+/--
+For an alias to a name that does not exist, the name server answers with the CNAME record and a name error, which is
+that of the last name (RFC 6604, 3), and with the SOA record of the zone.
+-/
+example :
+    let response := NameServer.algorithm [danglingZone] (query wwwA .A 0)
+    response.Header.AA = true ∧ response.Header.RCODE = .NameError ∧
+      response.Answer = [⟨wwwA, .IN, 0, .CNAME xA⟩] ∧ response.Authority = [soa a] := by
+  decide +kernel
+
 /--
 A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 6 on its work.
 It asks the address `2`, where nothing is, then the root name server at `1`, and then the name server of `a` at

@@ -23,7 +23,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 3.3	elsewhere		Part c of Rfc1034.NameServer.search, which looks for the closest encloser and then only at the source of synthesis.
 3.3.1	defined	Zone.IsClosestEncloser Zone.IsSourceOfSynthesis	The closest encloser is given as the existing name at or above the query name that is below every other such name, which is the one that matches the most labels. That the source of synthesis exists is not part of its definition here: if it does not exist, no record is at it.		Rfc1034:4.3.2 Rfc1034:4.3.3
 3.3.2	pending		
-3.3.3	required		Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The proof of the lookup uses this for a well-formed database (search_spec in DNS/Lookup/NameServer.lean), but it has no theorem of its own.		Rfc1034:4.3.2
+3.3.3	required	wildcard_cname	Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The theorem is for a QNAME that does not exist in the zone of step 2, which is authoritative for it. The rest of the answer section is what the search finds for the canonical name, with one alias less to follow. If the zone has several CNAME records at the source of synthesis, which RFC 1034, 3.6.2, rules out, the first is taken.		Rfc1034:4.3.2
 4	pending		
 4.1	pending		
 4.2	elsewhere		DNS/Host.lean requires that no wildcard domain name owns an NS record (Database.WellFormed).

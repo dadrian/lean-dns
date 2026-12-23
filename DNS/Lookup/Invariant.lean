@@ -411,7 +411,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases sent
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
-            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true
+            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE state.choices] at records
             generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE state.choices)
@@ -422,7 +422,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have inv' := inv.answers full.2 (fun rr mem => not_ns_of_type type (records rr (inside rr mem).1).2)
                 (fun rr mem => (records rr (inside rr mem).1).1)
               refine ⟨inv', fun rr mem => mem_add.2 (.inl mem), fun plain => ?_⟩
-              have names := search_plain wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true plain
+              have names := search_plain wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) plain
               rw [← algorithm_answer zones SNAME STYPE state.choices] at names
               refine ⟨fun host half => ?_, fun rrs is_data => ?_⟩
               · rcases half.of_add with old | ⟨rr, mem, at_name, -⟩

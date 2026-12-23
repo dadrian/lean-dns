@@ -135,15 +135,15 @@ theorem Database.WellFormed.aliasDepth {db : Database} (wf : db.WellFormed) (nam
 The answer section that steps 2 to 4 build: nothing, or the records of a type among those that steps 3a and 3c
 take in a zone, or a CNAME record among them, alone or followed by the answer section for its target.
 -/
-theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (original : Bool) (QNAME : Name) :
-    (search zones QTYPE .IN aliases original QNAME).Answer = [] ∨
+theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME : Name) :
+    (search zones QTYPE .IN aliases QNAME).Answer = [] ∨
     ∃ zone ∈ zones, ∃ data, dataFor zone QNAME = some data ∧
-      ((search zones QTYPE .IN aliases original QNAME).Answer = data.filter (·.TYPE = QTYPE) ∨
-        ∃ rr ∈ data, rr.TYPE = .CNAME ∧ ((search zones QTYPE .IN aliases original QNAME).Answer = [rr] ∨
+      ((search zones QTYPE .IN aliases QNAME).Answer = data.filter (·.TYPE = QTYPE) ∨
+        ∃ rr ∈ data, rr.TYPE = .CNAME ∧ ((search zones QTYPE .IN aliases QNAME).Answer = [rr] ∨
           ∃ less target, aliases = less + 1 ∧ CNAME? rr = some target ∧
-            (search zones QTYPE .IN aliases original QNAME).Answer =
-              rr :: (search zones QTYPE .IN less false target).Answer)) := by
-  generalize result_eq : search zones QTYPE .IN aliases original QNAME = result
+            (search zones QTYPE .IN aliases QNAME).Answer =
+              rr :: (search zones QTYPE .IN less target).Answer)) := by
+  generalize result_eq : search zones QTYPE .IN aliases QNAME = result
   unfold search at result_eq
   split at result_eq
   · next zone nearest =>
@@ -207,12 +207,12 @@ theorem length_le_flatMap {zones : List Zone} {zone : Zone} (mem : zone ∈ zone
       omega
 
 /-- An answer section is no longer than the records of the zones and the aliases followed. -/
-theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (original : Bool) (QNAME : Name) :
-    (search zones QTYPE .IN aliases original QNAME).Answer.length ≤
+theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME : Name) :
+    (search zones QTYPE .IN aliases QNAME).Answer.length ≤
       aliases + 1 + (zones.flatMap (·.RRs)).length := by
-  induction aliases generalizing original QNAME with
+  induction aliases generalizing QNAME with
   | zero =>
-    rcases search_answer zones QTYPE 0 original QNAME with empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, -, h⟩⟩
+    rcases search_answer zones QTYPE 0 QNAME with empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, -, h⟩⟩
     · rw [empty, List.length_nil]; omega
     · rw [plain]
       have := List.length_filter_le (fun rr : RR => decide (rr.TYPE = QTYPE)) data
@@ -223,7 +223,7 @@ theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
       · rw [one, List.length_singleton]; omega
       · omega
   | succ aliases ih =>
-    rcases search_answer zones QTYPE (aliases + 1) original QNAME with
+    rcases search_answer zones QTYPE (aliases + 1) QNAME with
       empty | ⟨zone, mem, data, data_eq, plain | ⟨rr, -, -, h⟩⟩
     · rw [empty, List.length_nil]; omega
     · rw [plain]
@@ -235,7 +235,7 @@ theorem search_length (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (origin
       · rw [one, List.length_singleton]; omega
       · obtain rfl : less = aliases := by omega
         rw [more]
-        have := ih false target
+        have := ih target
         simp only [List.length_cons]
         omega
 
