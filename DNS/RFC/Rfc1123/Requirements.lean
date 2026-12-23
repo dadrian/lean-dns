@@ -1,4 +1,5 @@
 import DNS.RFC.Rfc1034.Algorithms
+import DNS.Lookup
 
 /-!
 # RFC 1123: what it requires of the resolver
@@ -116,5 +117,31 @@ theorem silence_fails (SBELT : List Address) (limit : Nat) (choice : Choice) (SN
     simp only [request, List.filter_nil, List.isEmpty_nil, not_true_eq_false, ite_false, List.findSome?_nil]
     refine ask_silent SBELT choice SNAME STYPE counter _ _ ?_
     simp [empty]
+
+/--
+6.1.3.7: the resolver continues to provide service for the reachable part of the name space when root servers or
+other servers are unavailable. If the zones are well formed and the resolver can reach a name server that works for
+each zone that a lookup of the host needs (`Network.ServesFor`), the lookup finds exactly the addresses of the host,
+with a limit that is large enough, whatever name servers of the other zones are down. This is the top-level
+statement, `lookup_eq_addresses` in `DNS/Lookup.lean`.
+-/
+theorem serves_reachablePart (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
+    (serves : net.ServesFor db host) :
+    ∃ enough, ∀ limit ≥ enough, ∀ choice : Choice,
+      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a :=
+  lookup_eq_addresses db net wf host serves
+
+/--
+6.1.3.7: for the rest of the name space the resolver gives a temporary failure. Whatever name servers are down, and
+whatever the limit and the choices, a lookup fails or finds exactly the addresses of the host: it never gives a
+wrong answer for a name that it cannot reach.
+-/
+theorem fails_or_right (db : Database) (net : Network) (wf : db.WellFormed)
+    (only : ∀ a zone, net.Holds a zone → zone ∈ db.zones) (limit : Nat) (choice : Choice) (host : Name) :
+    lookup net limit choice host = none ∨
+      ∃ found, lookup net limit choice host = some found ∧ ∀ a, a ∈ found ↔ db.HasAddress host a := by
+  cases h : lookup net limit choice host with
+  | none => exact .inl rfl
+  | some found => exact .inr ⟨found, rfl, lookup_sound wf only limit choice host h⟩
 
 end DNS.RFC.Rfc1123

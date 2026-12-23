@@ -23,7 +23,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 6.1.3.4	omitted		The order of the addresses that lookup gives is left open, in DNS/Host.lean.
 6.1.3.5	omitted		Types other than those of TYPE are outside the scope, and a record of another type cannot be written.	Rfc2181:11
 6.1.3.6	omitted		Types other than those of TYPE are outside the scope, MD and MF among them.
-6.1.3.7	required		The resolver must go on to serve the part of the name space that it can reach, when root servers or others are unavailable, with temporary failures for the rest. Resolver.ask goes on with the other servers of SLIST, and fails when none is left. lookup_eq_addresses does not show this: its hypothesis Network.Serves, in DNS/Host.lean, asks for a server that works for every zone of the database, and not only for those that the lookup needs.
+6.1.3.7	required	serves_reachablePart fails_or_right	The resolver must go on to serve the part of the name space that it can reach, when root servers or others are unavailable, with temporary failures for the rest. The first theorem is lookup_eq_addresses, whose hypothesis Network.ServesFor, in DNS/Host.lean, asks for a name server that works only for the zones that the lookup needs. The second says that a lookup fails or is right, whatever servers are down. That a root server is unavailable is covered as far as one address of SBELT works for the root zone.
 6.1.3.8	omitted		Host tables are outside the scope.
 6.1.4	guidance		
 6.1.4.1	guidance		
