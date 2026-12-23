@@ -1,42 +1,45 @@
 clause	kind	leanNames	departure	amendedBy	amends
-1	pending		
-1.1	pending		
-1.2	pending		
-1.3	pending		
-1.3.1	pending		
-1.3.2	pending		
-1.3.3	pending		
-1.4	pending		
-2	pending		
-2.1	pending		
+1	guidance		
+1.1	guidance		
+1.2	elsewhere		RFC 1034, 4.3.2 and 4.3.3, which the text quotes.
+1.3	guidance		
+1.3.1	elsewhere		2.1.1 for the terms "asterisk label" and "wildcard domain name", 3.2 for "label match", and 3.3.1 for "source of synthesis" and "closest encloser".
+1.3.2	elsewhere		2.1.3, 2.2.3 and 3.3.3, for the three changes to RFC 1034.
+1.3.3	guidance		
+1.4	guidance		
+2	guidance		
+2.1	guidance		
 2.1.1	defined	asterisk IsWildcard	The length octet of the label is not part of a Label, so the asterisk label is the single octet 0x2A.
-2.1.2	pending		
-2.1.3	pending		
-2.2	pending		
-2.2.1	pending		
-2.2.2	pending		
-2.2.3	defined	Zone.Exists	The tree of a zone is not a type: a name is in it if it is at or below the origin. Records of the zone that are not authoritative, such as glue, count as owned, as the text says of the NS records at a cut.		Rfc1034:4.3.2 Rfc1034:4.3.3
-2.3	pending		
-3	pending		
-3.1	pending		
+2.1.2	proved	equiv_asterisk_iff	
+2.1.3	elsewhere		2.1.1 and 2.2.3: IsWildcard and Zone.Exists put no condition on the other labels of a name, so a wildcard domain name may have another asterisk label, a subdomain, or no records. RFC 1034, 4.3.3, says that it should not have another asterisk label, and that is withdrawn.		Rfc1034:4.3.3
+2.2	guidance		
+2.2.1	defined	Examples.zone Examples.response	TXT, MX and SRV records are outside the scope. A stands for TXT and SRV, and AAAA for MX, and the query for the type A at host3.example., which has none, is one for NS.
+2.2.1	proved	Examples.synthesized Examples.notSynthesized	The text does not give the RCODE of the responses that are not synthesized: the theorem has what the name server says.
+2.2.2	elsewhere		2.2.3: Zone.Exists holds of an empty non-terminal, and not of every name below one that exists.
+2.2.3	defined	Zone.Exists	The tree of a zone is not a type: a name is in it if it is at or below the origin. Records of the zone that are not authoritative, such as glue, count as owned, as the text says of the NS records at a cut.		Rfc1034:3.1 Rfc1034:4.3.2 Rfc1034:4.3.3
+2.3	proved	equiv_asterisk_iff	For an asterisk label in the QNAME, which is compared with the names of the zone by ≈ in parts a and b of RFC 1034, 4.3.2. A name in the data of a record is not compared with a wildcard at all.
+3	guidance		The parts of step 3 need not be taken in their order, and RFC 1034, 4.3.2, is transcribed with part b first.
+3.1	elsewhere		Rfc1034.NameServer.nearestZone, in DNS/RFC/Rfc1034/Algorithms.lean: the rest of the search is within the one zone that it finds.
 3.2	elsewhere		Rfc1034.NameServer.search, in DNS/RFC/Rfc1034/Algorithms.lean: the matching ends in exactly one of the parts a, b and c, and does not depend on QTYPE.		Rfc1034:4.3.2
 3.3	elsewhere		Part c of Rfc1034.NameServer.search, which looks for the closest encloser and then only at the source of synthesis.
 3.3.1	defined	Zone.IsClosestEncloser Zone.IsSourceOfSynthesis	The closest encloser is given as the existing name at or above the query name that is below every other such name, which is the one that matches the most labels. That the source of synthesis exists is not part of its definition here: if it does not exist, no record is at it.		Rfc1034:4.3.2 Rfc1034:4.3.3
-3.3.2	pending		
+3.3.2	defined	Examples.chart	
+3.3.2	proved	Examples.chart_correct	"No source" is stated as a source of synthesis that does not exist, as in 3.3.1.
 3.3.3	required	wildcard_cname	Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The theorem is for a QNAME that does not exist in the zone of step 2, which is authoritative for it. The rest of the answer section is what the search finds for the canonical name, with one alias less to follow. If the zone has several CNAME records at the source of synthesis, which RFC 1034, 3.6.2, rules out, the first is taken.		Rfc1034:4.3.2
-4	pending		
-4.1	pending		
+4	guidance		
+4.1	defined	Examples.wildcardZone	The example has an A record where the text has TXT.
+4.1	proved	not_isSourceOfSynthesis_origin Examples.wildcardZone_answers	The SOA record is at the origin of its zone by RFC 1034, 4.2.1.
 4.2	elsewhere		DNS/Host.lean requires that no wildcard domain name owns an NS record (Database.WellFormed).
-4.2.1	pending		
-4.3	pending		
-4.4	pending		
-4.5	pending		
-4.6	pending		
-4.7	pending		
-4.8	pending		
-4.9	pending		
-5	pending		
-6	pending		
-6.1	pending		
-6.2	pending		
-7	pending		
+4.2.1	guidance		
+4.3	elsewhere		3.3.3.
+4.4	omitted		DNAME records are outside the scope: see TYPE.
+4.5	omitted		SRV records are outside the scope: see TYPE.
+4.6	omitted		DNSSEC is outside the scope.
+4.7	omitted		DNSSEC is outside the scope.
+4.8	omitted		DNSSEC is outside the scope.
+4.9	required		Part c of Rfc1034.NameServer.search takes the records at the source of synthesis if it exists, so an empty non-terminal there gives an empty answer without a name error.
+5	guidance		
+6	guidance		
+6.1	guidance		
+6.2	guidance		
+7	guidance		

@@ -1,8 +1,12 @@
 import DNS.Basic
+import DNS.Text
 import DNS.RFC.Rfc1034
 import DNS.RFC.Rfc1034.Algorithms
+import DNS.RFC.Rfc1034.Scenario
 import DNS.RFC.Rfc1035
 import DNS.RFC.Rfc1035.Message
+import DNS.RFC.Rfc1123
+import DNS.RFC.Rfc1123.Requirements
 import DNS.RFC.Rfc2181
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc1035.Requirements
@@ -10,8 +14,12 @@ import DNS.RFC.Rfc2308.Requirements
 import DNS.RFC.Rfc3596
 import DNS.RFC.Rfc4343
 import DNS.RFC.Rfc4592
+import DNS.RFC.Rfc4592.Examples
 import DNS.RFC.Rfc6604
 import DNS.RFC.Rfc8020
+import DNS.RFC.Rfc9471
+import DNS.RFC.Rfc9471.Requirements
+import DNS.RFC.Rfc9471.Examples
 import DNS.Host
 import DNS.Example
 import DNS.Lookup.Names

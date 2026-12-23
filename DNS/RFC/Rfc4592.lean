@@ -13,6 +13,25 @@ open Rfc1034
 /-- 2.1.1: the "asterisk label", which is the one octet 0x2A. -/
 def asterisk : Label := ⟨[0x2A], by decide, by decide⟩
 
+/--
+2.1.2, 2.3: only the asterisk label itself matches it. Other labels with an asterisk do not, and an asterisk label in
+a query name has no special effect.
+-/
+theorem equiv_asterisk_iff (label : Label) : label ≈ asterisk ↔ label = asterisk := by
+  refine ⟨fun h => ?_, fun h => h ▸ Setoid.refl _⟩
+  obtain ⟨octets, _, _⟩ := label
+  have h : octets.map Rfc4343.foldCase = [0x2A] := h
+  obtain ⟨octet, rfl, fold⟩ := List.map_eq_singleton_iff.1 h
+  have only : ∀ octet : UInt8, Rfc4343.foldCase octet = 0x2A → octet = 0x2A := by
+    intro octet same
+    have := (Rfc4343.foldCase_eq_iff octet 0x2A).1 (same.trans (by decide))
+    revert this
+    simp only [UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_add]
+    have := octet.toNat_lt
+    simp
+    omega
+  simp [asterisk, only octet fold]
+
 /-- 2.1.1: a "wildcard domain name", whose initial label is the asterisk label. -/
 def IsWildcard (name : Name) : Prop := name.labels.head? = some asterisk
 
@@ -46,5 +65,16 @@ other place to look.
 def Zone.IsSourceOfSynthesis (zone : Zone) (name source : Name) : Prop :=
   ∃ encloser, Zone.IsClosestEncloser zone name encloser ∧
     Rfc4343.foldName source = Rfc4343.foldLabel asterisk :: Rfc4343.foldName encloser
+
+/--
+4.1: the origin of the zone, where the SOA record is, is not the source of synthesis for any name. It is above the
+closest encloser or the same, and the source is below.
+-/
+theorem not_isSourceOfSynthesis_origin (zone : Zone) (name : Name) :
+    ¬ Zone.IsSourceOfSynthesis zone name zone.origin := by
+  rintro ⟨encloser, ⟨-, ⟨below, -⟩, -⟩, fold⟩
+  have := List.IsSuffix.length_le below
+  simp [fold] at this
+  omega
 
 end DNS.RFC.Rfc4592

@@ -1,0 +1,35 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	omitted		Requirements on host software other than the DNS. That a host name may begin with a digit (2.1) is about a syntax that a Name does not have to follow: see RFC 1034, 3.5.
+3	omitted		TELNET is outside the scope.
+4	omitted		File transfer is outside the scope.
+5	omitted		Mail is outside the scope.
+6	guidance		
+6.1	guidance		
+6.1.1	elsewhere		RFC 1034, 5.2.1 and 5.3.3: lookup, in DNS/Host.lean, converts a host name to addresses with the resolver. The conversion of an address to a name needs PTR records, which are outside the scope.
+6.1.2	guidance		
+6.1.2.1	elsewhere		RFC 1034, 5.3.2: the cache lasts for one request, which is the transaction in progress for which a record with a zero TTL may be used. The record is returned to the client.		Rfc1035:3.2.1
+6.1.2.2	required	queries_use_IN	Stated by what the resolver depends on: the responses to queries of another class make no difference. QCLASS=* has no value in the model.		Rfc1035:3.2.5
+6.1.2.3	elsewhere		RFC 1035, 4.1.1: flags writes the field Z as zero, and IsMessage does not read a message where it is not.		Rfc1035:4.1.1
+6.1.2.4	omitted		The name server gives a Message, and the octets that carry it are not modelled. RFC 1035, 4.1, allows them with compression or without: IsMessage.		Rfc1035:4.1.4
+6.1.2.5	elsewhere		RFC 1034, 5.3.3: the name server has no hints, and the resolver uses SBELT only to fill SLIST. It is never in the cache or in a Resolver.Result.		Rfc1035:6.1.2
+6.1.3	guidance		
+6.1.3.1	elsewhere		RFC 1034, 5.3.3, for a full-service resolver. SBELT may have any number of servers.
+6.1.3.1	omitted		That the cache is kept from one request to the next, and that information in it times out: time is not modelled, and each request starts from an empty cache (RFC 1034, 5.3.2). Concurrent requests and stub resolvers are outside the scope.
+6.1.3.2	elsewhere		RFC 1035, 7.4, for the rule that a truncated response must not be cached and used so that the fact that it is truncated is lost: truncated_notCached. Resolver.analyze, of RFC 1034, 5.3.3, uses nothing of a response with TC. RFC 2181, 9, has the client ignore it.	Rfc2181:9	Rfc1034:5.3.3 Rfc1035:7.4
+6.1.3.2	omitted		The choice between UDP and TCP, broadcast and multicast. The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.
+6.1.3.3	required	work_bounded silence_fails	(1), finite bounds, and (2), a soft error when no response comes. The bound counts the choices of the resolver, which makes one for each query that it sends and for each name server whose addresses it looks for. It is far above what a request needs.		Rfc1034:5.3.3 Rfc1035:7.1
+6.1.3.3	omitted		(3) to (6): to cache failures and negative answers from one request to the next, and to space out the retries of a query. Time is not modelled, and the resolver sends no query twice to an entry of SLIST. RFC 2308, 5, has what may be cached of a negative answer.
+6.1.3.4	omitted		The order of the addresses that lookup gives is left open, in DNS/Host.lean.
+6.1.3.5	omitted		Types other than those of TYPE are outside the scope, and a record of another type cannot be written.	Rfc2181:11
+6.1.3.6	omitted		Types other than those of TYPE are outside the scope, MD and MF among them.
+6.1.3.7	required		The resolver must go on to serve the part of the name space that it can reach, when root servers or others are unavailable, with temporary failures for the rest. Resolver.ask goes on with the other servers of SLIST, and fails when none is left. lookup_eq_addresses does not show this: its hypothesis Network.Serves, in DNS/Host.lean, asks for a server that works for every zone of the database, and not only for those that the lookup needs.
+6.1.3.8	omitted		Host tables are outside the scope.
+6.1.4	guidance		
+6.1.4.1	guidance		
+6.1.4.2	elsewhere		RFC 1034, 5.2.1: Resolver.Result is all of the records, a hard error (nameError, or data without records) or a soft error (failure).
+6.1.4.3	omitted		Abbreviations belong to user interfaces.
+6.1.5	guidance		
+6.2	omitted		Host initialization is outside the scope.
+6.3	omitted		Remote management is outside the scope.
+7	guidance		

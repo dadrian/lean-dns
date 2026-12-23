@@ -142,11 +142,11 @@ them have label, class, type and data all equal.
 def SentOnce (reply : Message) : Prop := NoDuplicates (reply.Answer ++ reply.Authority ++ reply.Additional)
 
 /--
-9: `sent` is a response that a server may send in place of `whole`, when `whole` does not fit. RRSets of the additional
-section may be left out, each in its entirety. The TC bit is set exactly if something is missing from the answer or
-from the authority section, and then a part of an RRSet may be left. By RFC 1035, 6.2, the response is cut from its end.
+9: `sent` is what is left of the response `whole` when it does not fit. RRSets of the additional section may be left
+out, each in its entirety. A part of an RRSet may be left in the other two sections. By RFC 1035, 6.2, the response is
+cut from its end. This does not say when the TC bit is set.
 -/
-structure IsCutTo (whole sent : Message) : Prop where
+structure IsPartOf (sent whole : Message) : Prop where
   Header : { sent.Header with TC := whole.Header.TC } = whole.Header
   Question : sent.Question = whole.Question
   Answer : sent.Answer <+: whole.Answer
@@ -158,8 +158,19 @@ structure IsCutTo (whole sent : Message) : Prop where
   /-- An RRSet of the additional section is left out in its entirety or not at all. -/
   entire : ∀ rr ∈ sent.Additional, RRSet sent.Additional rr.NAME rr.CLASS rr.TYPE =
     RRSet whole.Additional rr.NAME rr.CLASS rr.TYPE
+
+/--
+9: `sent` is a response that a server may send in place of `whole`, when `whole` does not fit. The TC bit is set
+exactly if something is missing from the answer or from the authority section. RFC 9471, 3.1, asks for it in one more
+case: see `Rfc9471.IsCutTo`.
+-/
+structure IsCutTo (whole sent : Message) : Prop extends IsPartOf sent whole where
   /-- The TC bit is set only when a required RRSet is not there in its entirety. -/
   TC : sent.Header.TC = true ↔ ¬ (sent.Answer = whole.Answer ∧ sent.Authority = whole.Authority)
+
+/-- 9: a response that is sent whole is a part of itself. -/
+theorem IsPartOf.refl (message : Message) : IsPartOf message message :=
+  ⟨rfl, rfl, List.prefix_refl _, List.prefix_refl _, List.Sublist.refl _, by simp, fun _ _ => rfl⟩
 
 /-- 9: a response that is sent whole has the TC bit clear. -/
 theorem isCutTo_self (message : Message) : IsCutTo message message ↔ message.Header.TC = false := by
@@ -167,9 +178,7 @@ theorem isCutTo_self (message : Message) : IsCutTo message message ↔ message.H
   · intro h
     have := h.TC
     simpa using this
-  · intro h
-    exact ⟨rfl, rfl, List.prefix_refl _, List.prefix_refl _, List.Sublist.refl _, by simp, fun _ _ => rfl,
-      by simp [h]⟩
+  · exact fun h => ⟨IsPartOf.refl message, by simp [h]⟩
 
 /-- 8: the 32 bit field that transmits a TTL. Its most significant bit is zero, and the TTL is the other 31. -/
 def fieldOfTTL (ttl : TTL) : BitVec 32 := 0#1 ++ ttl
