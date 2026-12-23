@@ -1,4 +1,5 @@
 import DNS.RFC.Rfc1035
+import DNS.RFC.Rfc8767
 
 /-!
 # RFC 1035: the octets of a message (4.1)
@@ -66,11 +67,12 @@ def IsRDATA (data : List UInt8) (start stop : Nat) {c : CLASS} : RDATA c → Pro
 
 /--
 4.1.3: the octets from `start` up to `stop` are a resource record. Its names may be compressed, and RDLENGTH is the
-length of the record's data as it is in the message. The TTL is read as RFC 2181, 8, says.
+length of the record's data as it is in the message. The TTL is read as RFC 8767, 4, says, with the highest cap that
+a `TTL` can have.
 -/
 def IsRR (data : List UInt8) (start stop : Nat) (rr : RR) : Prop :=
   ∃ (fields : Nat) (TTL : BitVec 32) (RDLENGTH : BitVec 16),
-    Represents data start fields rr.NAME.labels ∧ rr.TTL = Rfc2181.ttlOfField TTL ∧
+    Represents data start fields rr.NAME.labels ∧ rr.TTL = Rfc8767.ttlOfField Rfc8767.highestCap TTL ∧
       HasAt data fields (octets 2 rr.TYPE.value ++ octets 2 rr.CLASS.value ++ octets 4 TTL ++ octets 2 RDLENGTH) ∧
       stop = fields + 10 + RDLENGTH.toNat ∧ IsRDATA data (fields + 10) stop rr.RDATA
 
@@ -135,7 +137,7 @@ private theorem isRR_rrOctets (rr : RR) (before after : List UInt8) :
   have h₃ := isRDATA_rdataOctets rr.RDATA (before ++ nameOctets rr.NAME ++ fields) after
   rw [whole]
   refine ⟨before.length + (nameOctets rr.NAME).length, Rfc2181.fieldOfTTL rr.TTL, length, ?_,
-    (Rfc2181.ttlOfField_fieldOfTTL _).symm, ?_, ?_, ?_⟩
+    (Rfc8767.ttlOfField_fieldOfTTL (Rfc8767.le_highestCap _)).symm, ?_, ?_, ?_⟩
   · simpa using h₁
   · rw [hf]; simpa using h₂
   · simp [len, length]; omega
