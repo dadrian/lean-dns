@@ -356,7 +356,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed) (serve
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases sent
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => serves.only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
-            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) true
+            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE state.choices] at records
             have leads := fun target answers => analyze_alias_leads wf held type SNAME SLIST.count state.choices

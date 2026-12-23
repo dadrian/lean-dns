@@ -72,15 +72,18 @@ def sourceOfSynthesis (zone : Zone) (QNAME : Name) : Option (List (List UInt8)) 
     Rfc4343.foldLabel asterisk :: Rfc4343.foldName encloser
 
 /--
-4.3.2: steps 2 to 4 of the algorithm, for the QNAME of the query (`original`) or for a name that it has reached
-by a CNAME record. `aliases` is the number of CNAME records that the name server may still follow.
+4.3.2: steps 2 to 4 of the algorithm, for the QNAME of the query or for a name that it has reached by a CNAME
+record. `aliases` is the number of CNAME records that the name server may still follow.
 
 Step 3 is taken as RFC 4592, 3.2 and 3.3, clarify it. The matching ends in exactly one of the three parts and does
 not depend on QTYPE. The node of part a is a name that exists in the zone, so it may own no record. Part c looks
 for records only at the source of synthesis, and it follows a CNAME record there as part a does (RFC 4592, 3.3.3).
+
+The name error of part c is set for the name at which the search ends, also when CNAME records led to it: the
+RCODE of the response is that of the last round (RFC 6604, 3, and the example of RFC 2308, 2.1). The text of step
+3c sets it only if the name is the original QNAME.
 -/
-def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (original : Bool) (QNAME : Name) :
-    Found :=
+def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (QNAME : Name) : Found :=
   -- 2.
   match nearestZone zones QCLASS QNAME with
   | some zone =>
@@ -102,16 +105,17 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
               some ((zone.RRs.filter fun rr => Rfc4343.foldName rr.NAME = source).map ({ · with NAME := QNAME }))
             else none
       match data with
-      -- 3c. The "*" label does not exist: a name error, if the name is the original QNAME.
-      | none => { authoritative := true, nameError := original, Authority := negativeAuthority zone }
+      -- 3c. The "*" label does not exist: a name error, also for a name that a CNAME led to (RFC 6604, 3).
+      | none => { authoritative := true, nameError := true, Authority := negativeAuthority zone }
       | some data =>
         -- 3a., 3c. If the data is a CNAME, and QTYPE doesn't match CNAME, copy it and go back to step 1.
         match if QTYPE = .CNAME then none else data.find? (·.TYPE = .CNAME), aliases with
         | some alias, aliases + 1 =>
           match CNAME? alias with
           | some target =>
-            let rest := search zones QTYPE QCLASS aliases false target
-            { rest with authoritative := true, nameError := false, Answer := alias :: rest.Answer }
+            let rest := search zones QTYPE QCLASS aliases target
+            -- The RCODE is that of the last round (RFC 6604, 3), so a name error of the rest stays.
+            { rest with authoritative := true, Answer := alias :: rest.Answer }
           | none => { authoritative := true, Answer := [alias] }
         | some alias, 0 => { authoritative := true, Answer := [alias] }
         -- 3a., 3c. Otherwise, copy all RRs which match QTYPE.
@@ -135,7 +139,7 @@ def algorithm (zones : List Zone) (query : Message) : Message :=
   else
     -- The name server follows at most as many CNAME records as it holds. More would be a loop.
     let aliases := (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)
-    let found := search zones question.QTYPE question.QCLASS aliases true question.QNAME
+    let found := search zones question.QTYPE question.QCLASS aliases question.QNAME
     -- 6. The addresses of the name servers that the answer section names.
     let more := ((found.Answer.filterMap NSDNAME?).flatMap (addresses zones question.QCLASS))
     { Header := { header with AA := found.authoritative, RCODE := if found.nameError then .NameError else .NoError }
