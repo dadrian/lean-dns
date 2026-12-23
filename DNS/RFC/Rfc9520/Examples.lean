@@ -39,10 +39,12 @@ def request (answered : List (BitVec 16)) : Resolver.Result :=
   Resolver.result [rootServer] (send answered) 10 (fun _ => 0) www.NAME .A
 
 /--
-3.1: the resolver sends the query to the address four times, where the text allows three. The request fails if no
-query to it is answered, and succeeds if any single one of four is, so all four are sent.
+3.1: the resolver sends the query to the address once, though the address is in SLIST four times. The request fails
+if the query is not answered. It succeeds if the first query to the address is answered, and no later query is
+sent: answering any of the next three, which a resolver that asked each entry of SLIST would send, changes nothing.
 -/
-theorem sent_fourTimes : request [] = .failure ∧ ∀ ID ∈ [1, 2, 3, 4], request [ID] = .data [www] := by
+theorem sent_once :
+    request [] = .failure ∧ request [1] = .data [www] ∧ ∀ ID ∈ [2, 3, 4], request [ID] = .failure := by
   decide +kernel
 
 end DNS.RFC.Rfc9520.Examples

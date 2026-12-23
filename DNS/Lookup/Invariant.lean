@@ -374,14 +374,14 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
       · next host at_index =>
         have server : db.IsServer host := servers host (List.mem_of_getElem? at_index)
         have plain := server.not_alias wf
-        have h1 := ih_request host .A { CACHE := state.CACHE, choices := state.choices + 1 } (.inl rfl)
+        have h1 := ih_request host .A { state with choices := state.choices + 1 } (.inl rfl)
           (server.spelled top) inv
         have s1 := (request_safe wf only choice counter).1 host .A
-          { CACHE := state.CACHE, choices := state.choices + 1 } (.inl rfl) inv.ok
+          { state with choices := state.choices + 1 } (.inl rfl) inv.ok
         have h2 := ih_request host .AAAA _ (.inr rfl) (server.spelled top) h1.1
         have s2 := (request_safe wf only choice counter).1 host .AAAA _ (.inr rfl) s1.2
         generalize request net.SBELT net.send choice counter host .A
-          { CACHE := state.CACHE, choices := state.choices + 1 } = first at h1 s1 h2 s2 ⊢
+          { state with choices := state.choices + 1 } = first at h1 s1 h2 s2 ⊢
         generalize request net.SBELT net.send choice counter host .AAAA first.2 = second at h2 s2 ⊢
         obtain ⟨A, found1⟩ := first
         obtain ⟨AAAA, found⟩ := second
@@ -409,7 +409,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
         split
         · exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
         · next response sent =>
-          obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases sent
+          obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count state.choices
             have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
@@ -447,7 +447,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have h := ih_request target STYPE
                 { CACHE := { answers := CACHE.add state.CACHE.answers answers,
                              delegations := state.CACHE.delegations },
-                  choices := state.choices + 1 } type
+                  choices := state.choices + 1, silent := state.silent } type
                 (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv'
               exact ⟨h.1, fun x x_mem => h.2.1 x (mem_add.2 (.inl x_mem)), fun plain => absurd ⟨target, full.1⟩ plain⟩
             | bizarre => exact ih_ask _ _ _ _ type spelled inv (rest_servers _)

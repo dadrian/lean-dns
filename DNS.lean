@@ -33,6 +33,7 @@ import DNS.RFC.Rfc9471.Examples
 import DNS.RFC.Rfc9499
 import DNS.RFC.Rfc9520
 import DNS.RFC.Rfc9520.Examples
+import DNS.RFC.Rfc9520.Requirements
 import DNS.RFC.Rfc9619
 import DNS.Host
 import DNS.Example

@@ -216,6 +216,11 @@ structure State where
   CACHE : Resolver.CACHE := {}
   /-- The number of choices made so far. -/
   choices : Nat := 0
+  /--
+  The addresses that gave no response, each with the name and type of the query: such a query is not sent to the
+  address again during the request (RFC 9520, 3.1).
+  -/
+  silent : List (Address × Name × TYPE) := []
 
 /-- 5.3.3: what a request returns to the client. -/
 inductive Result where
@@ -361,9 +366,11 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
       let (AAAA, found) := request SBELT send choice counter host .AAAA found
       match A, AAAA with
       -- A request for the addresses failed. The server is dropped, and so is what the two requests cached:
-      -- addresses of one type alone could hide the address at which the server works.
+      -- addresses of one type alone could hide the address at which the server works. The addresses that gave
+      -- no response are kept.
       | .failure, _ | _, .failure =>
-        ask SBELT send choice counter SNAME STYPE rest { next with choices := found.choices }
+        ask SBELT send choice counter SNAME STYPE rest
+          { next with choices := found.choices, silent := found.silent }
       | A, AAAA =>
         let records : Result → List RR
           | .data rrs => rrs
@@ -374,9 +381,15 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
       let query := query SNAME STYPE state.choices
-      match send address query with
-      -- 3. No response: go on with the other addresses.
-      | none => ask SBELT send choice counter SNAME STYPE rest next
+      -- A query that got no response from the address is not sent to it again (RFC 9520, 3.1).
+      let asked := state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE
+      -- A response that does not match the query is as no response (RFC 5452, 9.1).
+      let received := (send address query).filter fun response =>
+        ¬ (response.Header.ID ≠ query.Header.ID ∨ response.Header.QR = false ∨ response.Question ≠ query.Question)
+      match if asked then none else received with
+      -- 3. No response: go on with the other addresses, and remember the address for this query.
+      | none =>
+        ask SBELT send choice counter SNAME STYPE rest { next with silent := (address, SNAME, STYPE) :: next.silent }
       -- 4. Analyze the response.
       | some response =>
         match analyze SNAME STYPE SLIST.count query response with

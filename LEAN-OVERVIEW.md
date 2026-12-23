@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 549 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 556 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -71,7 +71,7 @@ DNS/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
       Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181,
-                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767 and Rfc9471
+                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767, Rfc9471 and Rfc9520
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
                       (Examples.lean in Rfc4592, Rfc4697 and Rfc9471 is the same for those texts, and in
                       Rfc9520 it is an example of ours)

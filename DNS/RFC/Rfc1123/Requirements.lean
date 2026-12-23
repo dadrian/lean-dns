@@ -100,7 +100,12 @@ private theorem ask_silent (SBELT : List Address) (choice : Choice) (SNAME : Nam
     · rename_i host found
       obtain ⟨_, eq⟩ := addresses _ (List.mem_of_getElem? found)
       cases eq
-    · exact ih _ _ fun entry mem => addresses entry (List.mem_of_mem_eraseIdx mem)
+    · split
+      · exact ih _ _ fun entry mem => addresses entry (List.mem_of_mem_eraseIdx mem)
+      · next sent =>
+        split at sent
+        · cases sent
+        · simp [Option.filter] at sent
 
 /--
 6.1.3.3 (2): if no response comes to any query, the resolver gives up and returns a soft error, and not a name error
