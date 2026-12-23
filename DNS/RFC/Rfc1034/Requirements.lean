@@ -1,10 +1,13 @@
 import DNS.RFC.Rfc1034.Algorithms
+import DNS.Lookup.NameError
 
 /-!
 # RFC 1034: what it requires of the algorithms
 
 This file is part of the module of RFC 1034, and its clauses are in the same table. Each theorem that is not private
 is a requirement of the text on the behaviour of the algorithms in `DNS/RFC/Rfc1034/Algorithms.lean`.
+
+`nameError_of_noName` uses the proof in `DNS/Lookup/NameError.lean`, which is ours.
 -/
 namespace DNS.RFC.Rfc1034
 open NameServer
@@ -119,6 +122,19 @@ theorem analyze_nameError (SNAME : Name) (STYPE : TYPE) (count : Int) (query res
     analyze SNAME STYPE count query response = .answer .nameError [] := by
   unfold analyze
   simp only [same, whole, authoritative, code, noAlias, ↓reduceIte, Bool.false_eq_true]
+
+/--
+5.2.2: an alias to a name that does not exist gives the client a name error, and so does a name that does not
+exist itself. This is the statement on the zones: if they are well formed and the name servers serve them as far
+as a lookup of the name needs (`Network.ServesFor`), the resolver's algorithm returns a name error for the
+addresses of a name that does not exist (`Database.NoName`), whatever it chooses on the way, when the limit on its
+work is large enough. An empty non-terminal exists, and is not such a name (RFC 4592, 2.2.2).
+-/
+theorem nameError_of_noName (db : Database) (net : Network) (wf : db.WellFormed) (host : Name)
+    (serves : net.ServesFor db host) (absent : db.NoName host) :
+    ∃ enough, ∀ limit ≥ enough, ∀ (ids : IDs) (choice : Choice) (STYPE : TYPE), STYPE = .A ∨ STYPE = .AAAA →
+      result net.SBELT net.send limit ids choice host STYPE = .nameError :=
+  result_nameError db net wf host serves absent
 
 end Resolver
 

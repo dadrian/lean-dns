@@ -191,3 +191,12 @@ is asked only for the zones that a lookup of the host needs (RFC 1123, 6.1.3.7).
 level, and it used of `Serves` only that no name server holds a zone outside the database. `algorithm_live` takes
 for these names those whose needs are among the needs of the host. The statement with `Network.Serves` follows
 (`lookup_eq_addresses_of_serves`).
+
+## The name error, since the proof
+
+`DNS/Lookup/NameError.lean` shows that a lookup of a name that does not exist gives a name error (RFC 1034,
+5.2.2), with the hypotheses of the top-level statement. `Database.NoName` is the name that has no data in its
+authoritative zone, or an alias for such a name. `request_noName` is a second safety induction: a request for
+such a name returns no records, since step 4 takes none from an honest response (`analyze_noName`, from
+`search_spec` and `search_noName`) and the cache has none. With `algorithm_live` the request does not fail, so
+its result is the name error (`result_nameError`).

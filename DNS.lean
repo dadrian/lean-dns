@@ -52,4 +52,5 @@ import DNS.RFC.Rfc2181.Requirements
 import DNS.Lookup.Invariant
 import DNS.Lookup.Servers
 import DNS.Lookup.Liveness
+import DNS.Lookup.NameError
 import DNS.Lookup
