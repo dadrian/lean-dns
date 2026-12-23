@@ -5,7 +5,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 4	guidance		
 4.1	omitted		The source address of a response is not modelled: Network.send in DNS/Host.lean gives the response of the address that was queried.
 4.2	omitted		Ports are not modelled.
-5	defined	SameData RRSet NoDuplicates	A server should suppress duplicate records; NoDuplicates states that there are none. Names in the data are compared without regard to case, by RFC 1035, 2.3.3.
+5	defined	SameData RRSet NoDuplicates	A server should suppress duplicate records; NoDuplicates states that there are none. Labels, and names in the data, are compared as RFC 4343, 3, says.	Rfc4343:3
 5	proved	RRSet_congr	
 5.1	elsewhere		RFC 1034, 4.3.2: steps 3a and 3c of NameServer.search copy every record that matches. A response that is cut is in 9.
 5.2	defined	SameTTL withLowestTTL received	SameTTL is the requirement on the records of one source, and received is what a client does with a set that breaks it. That the client then asks an authoritative source belongs to the resolver.
@@ -34,7 +34,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 10.2	omitted		PTR records are outside the scope: see TYPE.
 10.3	elsewhere		DNS/Host.lean requires that the name in an NS record is not an alias (Database.WellFormed). That the name has at least one address record is not required there. MX records are outside the scope.
 10.3	elsewhere		RFC 1034, 4.3.2, for additional section processing: NameServer.addresses adds address records and no CNAME records.		Rfc1034:4.3.2
-11	defined	Label Name Name.root	A label is any octets, from 1 to 63 of them. The 255 octets of a name are counted as in RFC 1035, 3.1, with the length octets and the null label.		Rfc1034:3.1 Rfc1035:2.3.1
+11	defined	Label Name Name.root	A label is any octets, from 1 to 63 of them. The 255 octets of a name are counted as in RFC 1035, 3.1, with the length octets and the null label. How labels compare is in RFC 4343, 3.	Rfc4343:3	Rfc1034:3.1 Rfc1035:2.3.1
 12	guidance		
 13	guidance		
 14	guidance		
