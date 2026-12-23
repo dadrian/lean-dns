@@ -1,20 +1,20 @@
-clause	kind	leanNames	departure
+clause	kind	leanNames	departure	amendedBy	amends
 1	guidance		
 2	guidance		
 2.1	guidance		
 2.2	guidance		
 2.3	guidance		
-2.3.1	guidance		The syntax is a preference. RFC 2181, 11, says that implementations must not restrict labels to it.
+2.3.1	guidance		The syntax is a preference. RFC 2181, 11, says that implementations must not restrict labels to it.	Rfc2181:11
 2.3.2	defined	octets	For a number of whole octets. The fields of a header that are smaller than an octet are to be transcribed with messages.
-2.3.3	elsewhere		RFC 4343, 3, for the comparison. A Name keeps the case that it is given.
-2.3.4	defined	Label Name TTL	The TTL may be zero, by RFC 2181, 8, although the text here says positive.
+2.3.3	elsewhere		RFC 4343, 3, for the comparison. A Name keeps the case that it is given.	Rfc4343:3
+2.3.4	defined	Label Name TTL	The TTL may be zero, by RFC 2181, 8, although the text here says positive.	Rfc2181:8 Rfc2181:9
 2.3.4	defined	FitsUDP	The limit of UDP messages. What is over it is truncated: RFC 2181, 9.
 3	guidance		
-3.1	defined	Label Name labelOctets nameOctets	Without compression, which is 4.1.4. The null label is implicit in Name and explicit in nameOctets. The comparison is in RFC 4343, 3.
+3.1	defined	Label Name labelOctets nameOctets	Without compression, which is 4.1.4. The null label is implicit in Name and explicit in nameOctets. The comparison is in RFC 4343, 3.	Rfc4343:3
 3.1	proved	nameOctets_length_le	Name states the limit as a sum over its labels, and this shows that the sum is the length of the octets.
 3.2	guidance		
-3.2.1	defined	RR RR.TYPE RDATA	The fields as values, whose octets are in 4.1.3. The type is not a field, because the RDATA determines it. TTL is unsigned, by RFC 2181, 8. That SOA records have a zero TTL is not required, since RFC 2181, 7.2, withdraws it.
-3.2.2	defined	TYPE TYPE.value	Only A, NS, CNAME and SOA. The other types are outside the scope, and a record of such a type cannot be written. AAAA is from RFC 3596, 2.1.
+3.2.1	defined	RR RR.TYPE RDATA	The fields as values, whose octets are in 4.1.3. The type is not a field, because the RDATA determines it. TTL is unsigned, by RFC 2181, 8. That SOA records have a zero TTL is not required, since RFC 2181, 7.2, withdraws it.	Rfc2181:7.2 Rfc2181:8
+3.2.2	defined	TYPE TYPE.value	Only A, NS, CNAME and SOA. The other types are outside the scope, and a record of such a type cannot be written. AAAA is from RFC 3596, 2.1.	Rfc3596:2.1
 3.2.3	defined	Question	The field QTYPE, which is a TYPE. AXFR, MAILB, MAILA and * are left out, by RFC 1034, 3.7.1.
 3.2.4	defined	CLASS CLASS.value	
 3.2.5	defined	Question	The field QCLASS, which is a CLASS. The value * is left out, by RFC 1034, 3.7.1.
@@ -31,7 +31,7 @@ clause	kind	leanNames	departure
 3.3.10	omitted		The type is outside the scope: see TYPE.
 3.3.11	defined	RDATA	The constructor NS. The additional section processing belongs to the name server (RFC 1034, 4.3.2).
 3.3.12	omitted		The type is outside the scope: see TYPE.
-3.3.13	defined	RDATA	The constructor SOA. How MINIMUM is used belongs to the name server, and RFC 2308, 4, changes it.
+3.3.13	defined	RDATA	The constructor SOA. How MINIMUM is used belongs to the name server, and RFC 2308, 4, changes it.	Rfc2308:4
 3.3.14	omitted		The type is outside the scope: see TYPE.
 3.4	guidance		
 3.4.1	defined	RDATA	The constructor A, for the class IN alone. The decimal form of master files is left out.
@@ -44,14 +44,14 @@ clause	kind	leanNames	departure
 4.1.1	defined	Header OPCODE RCODE opcodeValue rcodeValue flags headerOctets Failure Failure.response	The counts are not fields of a Header, since they are the lengths of the sections, and Z is not one, since it must be zero. IsMessage does not read a message where Z is not zero, or where OPCODE or RCODE has a reserved value. Failure is the two response codes by which a server declines a query, for the statement in DNS/Host.lean.
 4.1.1	proved	octets_inj	Ours, to show that octets determine a message.
 4.1.2	defined	Question questionOctets IsQuestion	A message has exactly one question, so QDCOUNT is 1.
-4.1.3	defined	rdataOctets rrOctets	The form without compression, which a program is free to send. The octets of a TTL are by RFC 2181, 8, and those of an AAAA record by RFC 3596, 2.2. RDLENGTH is not cut, by rdataOctets_length_lt. That a record with a zero TTL is not cached is left out, since time is not modelled.
+4.1.3	defined	rdataOctets rrOctets	The form without compression, which a program is free to send. The octets of a TTL are by RFC 2181, 8, and those of an AAAA record by RFC 3596, 2.2. RDLENGTH is not cut, by rdataOctets_length_lt. That a record with a zero TTL is not cached is left out, since time is not modelled.	Rfc2181:8 Rfc3596:2.2
 4.1.3	proved	rdataOctets_length_lt octets_length	
 4.1.3	defined	IsRDATA IsRR IsSection	The form with names that may be compressed. A record of a type or class that has no name here is not read, and so neither is a message that has one.
 4.1.4	defined	pointerOctets Represents	A relation between the octets of a message and the labels of a name, not a way to compress. A "prior" occurrence is read as an offset before the pointer itself. The limit of 255 octets is that of Name, so labels that exceed it are represented but are no Name. That a pointer is used only where the format is not specific to a class is left out: the formats within the scope that hold a name are the same in all classes.
 4.1.4	proved	represents_nameOctets Represents.unique	
 4.2	omitted		The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.
 4.2.1	omitted		The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope. That a resolver tries other servers before it repeats a query belongs to RFC 1034, 5.3.3.
-4.2.1	elsewhere		2.3.4 for the limit of 512 octets, and RFC 2181, 9, for the TC bit.
+4.2.1	elsewhere		2.3.4 for the limit of 512 octets, and RFC 2181, 9, for the TC bit.	Rfc2181:9
 4.2.2	omitted		The network carries whole messages between addresses (Network.send in DNS/Host.lean), so what carries them is outside the scope.
 5	omitted		Master files are outside the scope.
 5.1	omitted		Master files are outside the scope.
@@ -62,7 +62,7 @@ clause	kind	leanNames	departure
 6.1.1	guidance		
 6.1.2	guidance		
 6.1.3	guidance		
-6.2	elsewhere		RFC 1034, 4.3.2, for the algorithm, and RFC 2181, 9, for a truncation that starts at the end. That duplicates may be left out of the additional section is an option, which RFC 2181, 5.5, makes a rule. The floor that the MINIMUM field sets on a TTL is withdrawn by RFC 2308, 4. QCLASS=* is outside the scope.
+6.2	elsewhere		RFC 1034, 4.3.2, for the algorithm, and RFC 2181, 9, for a truncation that starts at the end. That duplicates may be left out of the additional section is an option, which RFC 2181, 5.5, makes a rule. The floor that the MINIMUM field sets on a TTL is withdrawn by RFC 2308, 4. QCLASS=* is outside the scope.	Rfc2181:5.5 Rfc2181:9 Rfc2308:4
 6.3	omitted		Zones do not change in the model, so they are neither refreshed nor transferred.
 6.4	omitted		Inverse queries are optional and outside the scope.
 6.4.1	omitted		Inverse queries are optional and outside the scope.
@@ -74,7 +74,8 @@ clause	kind	leanNames	departure
 7.2	elsewhere		RFC 1034, 5.3.3: Resolver.bestServers fills SLIST, and an address is not selected again. Times and histories are guidance.
 7.2	omitted		To go back to an ancestor zone if the only servers are those that would look up their own addresses. The text expects this when records expire or a search for NS records is cached, and nothing expires during a request in RFC 1034, 5.3.3. Requests that need each other in a circle end by the counter of 7.1.
 7.3	elsewhere		RFC 1034, 5.3.3: Resolver.analyze matches a response to a query by its ID and question. That long TTLs are limited is optional.
-7.4	pending		That a set from a truncated response is not cached, and neither is the result of a query whose QNAME contains the label "*". That sets of records are never combined is in RFC 2181, 5.4.
+7.4	not met		A set from a truncated response should not be cached. Resolver.analyze, of RFC 1034, 5.3.3, does not look at TC, and gives the records of such a response to be cached. No name server of the model truncates a response.	Rfc2181:5.4
+7.4	pending		That the result of a query whose QNAME contains the label "*" is not cached, if it might be used to construct wildcards. That sets of records are never combined is in RFC 2181, 5.4.
 8	omitted		Mail is outside the scope: see TYPE.
 8.1	omitted		Mail is outside the scope: see TYPE.
 8.2	omitted		Mail is outside the scope: see TYPE.
