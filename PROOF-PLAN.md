@@ -195,8 +195,10 @@ for these names those whose needs are among the needs of the host. The statement
 ## The name error, since the proof
 
 `DNS/Lookup/NameError.lean` shows that a lookup of a name that does not exist gives a name error (RFC 1034,
-5.2.2), with the hypotheses of the top-level statement. `Database.NoName` is the name that has no data in its
-authoritative zone, or an alias for such a name. `request_noName` is a second safety induction: a request for
+5.2.2), with the hypotheses of the top-level statement. `Database.NoName` is stated on the zone data alone: the
+authoritative zone has no record at or below the name, nor at or below its source of synthesis (RFC 4592), or the
+name is an alias for such a name. `dataFor_eq_none_iff` shows that this is exactly where step 3 of the name server
+has no data. `request_noName` is a second safety induction: a request for
 such a name returns no records, since step 4 takes none from an honest response (`analyze_noName`, from
 `search_spec` and `search_noName`) and the cache has none. With `algorithm_live` the request does not fail, so
 its result is the name error (`result_nameError`).

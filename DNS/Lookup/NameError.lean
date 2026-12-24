@@ -13,14 +13,55 @@ open RFC Rfc1034 Rfc4592
 open Rfc1034.NameServer Rfc1034.Resolver
 
 /--
-The name does not exist: the zone that is authoritative for it has no node for it and no wildcard that covers it
-(`dataFor` is `none`, which is where step 3c of the name server gives a name error), or the name is an alias for a
-name that does not exist. A name that owns no record and has a name below it that does, an empty non-terminal,
-exists (RFC 4592, 2.2.2).
+The name does not exist: the zone that is authoritative for it has no record at the name or below it, and none at
+or below the source of synthesis for it (RFC 4592, 2.2.2 and 3.3.1), or the name is an alias for a name that does
+not exist. A name that owns no record and has a name below it that does, an empty non-terminal, exists.
 -/
 inductive Database.NoName (db : Database) : Name → Prop
-  | here {name zone} : db.IsAuthority name zone → dataFor zone name = none → db.NoName name
+  | here {name zone} : db.IsAuthority name zone → ¬ Zone.Exists zone name →
+      (∀ source, Zone.IsSourceOfSynthesis zone name source → ¬ Zone.Exists zone source) → db.NoName name
   | alias {name target} : db.IsAlias name target → db.NoName target → db.NoName name
+
+/--
+Step 3 of the name server has no data for a name, which is where part c gives a name error, exactly when the name
+does not exist in the zone and its source of synthesis does not either.
+-/
+theorem dataFor_eq_none_iff {zone : Zone} {QNAME : Name} :
+    dataFor zone QNAME = none ↔ ¬ Zone.Exists zone QNAME ∧
+      ∀ source, Zone.IsSourceOfSynthesis zone QNAME source → ¬ Zone.Exists zone source := by
+  unfold dataFor
+  by_cases present : Zone.Exists zone QNAME
+  · simp [present]
+  · simp only [present, ite_false, not_false_eq_true, true_and]
+    cases h : sourceOfSynthesis zone QNAME with
+    | none =>
+      simp only [Option.bind_none, true_iff]
+      exact fun source is => absurd is (sourceOfSynthesis_eq_none h source)
+    | some labels =>
+      simp only [Option.bind_some]
+      constructor
+      · intro eq source is ⟨_, rr, mem, sub⟩
+        have fold := (sourceOfSynthesis_eq_some h source).1 is
+        have found : (zone.RRs.any fun rr => labels <:+ Rfc4343.foldName rr.NAME) = true :=
+          List.any_eq_true.2 ⟨rr, mem, by rw [← fold]; exact decide_eq_true sub⟩
+        simp [found] at eq
+      · intro all
+        split
+        · rename_i found
+          exfalso
+          obtain ⟨rr, mem, suffix⟩ := List.any_eq_true.1 found
+          simp only [decide_eq_true_eq] at suffix
+          obtain ⟨front, eq⟩ := suffix
+          obtain ⟨l₁, l₂, split, -, fold⟩ := List.map_eq_append_iff.1 eq.symm
+          obtain ⟨source, ancestor, same⟩ := mem_ancestorsOf (h := rr.NAME.length_le) ⟨l₁, split.symm⟩
+          have is : Zone.IsSourceOfSynthesis zone QNAME source :=
+            (sourceOfSynthesis_eq_some h source).2 (by simpa [Rfc4343.foldName, same] using fold)
+          refine all source is ⟨?_, rr, mem, isSubdomain_of_mem_ancestors ancestor⟩
+          obtain ⟨encloser, closest, eq'⟩ := is
+          show _ <:+ Rfc4343.foldName source
+          rw [eq']
+          exact List.IsSuffix.trans closest.2.1.1 (List.suffix_cons _ _)
+        · rfl
 
 /-- The authoritative zone gives no record for a name that does not exist and is no alias. -/
 theorem Database.NoName.no_record {db : Database} (wf : db.WellFormed) {name other : Name}
@@ -28,7 +69,8 @@ theorem Database.NoName.no_record {db : Database} (wf : db.WellFormed) {name oth
     (plain : ∀ rr0, Zone.Gives zone other rr0 → rr0.TYPE ≠ .CNAME) {rr0 : RR} (gives : Zone.Gives zone other rr0) :
     False := by
   cases absent with
-  | here authority' none =>
+  | here authority' absent source =>
+    have none := dataFor_eq_none_iff.2 ⟨absent, source⟩
     obtain rfl := wf.authority_unique (authority.congr eq) authority'
     exact no_gives_of_dataFor_none (Zone.isAuthoritativeFor_iff.1 authority'.2).1 none rr0 (gives.congr eq)
   | «alias» isAlias _ =>
@@ -40,7 +82,8 @@ theorem Database.NoName.no_record {db : Database} (wf : db.WellFormed) {name oth
 theorem Database.NoName.next {db : Database} (wf : db.WellFormed) {name target : Name}
     (absent : db.NoName name) (isAlias : db.IsAlias name target) : db.NoName target := by
   cases absent with
-  | here authority none =>
+  | here authority absent source =>
+    have none := dataFor_eq_none_iff.2 ⟨absent, source⟩
     obtain ⟨zone', rr, authority', gives, -⟩ := isAlias
     obtain rfl := wf.authority_unique authority authority'
     exact absurd gives (no_gives_of_dataFor_none (Zone.isAuthoritativeFor_iff.1 authority.2).1 none rr)
@@ -53,9 +96,9 @@ theorem Database.NoName.dataFor {db : Database} (wf : db.WellFormed) {name : Nam
     {zone : Zone} (authority : db.IsAuthority name zone)
     (plain : ∀ rr0, Zone.Gives zone name rr0 → rr0.TYPE ≠ .CNAME) : dataFor zone name = none := by
   cases absent with
-  | here authority' none =>
+  | here authority' absent source =>
     obtain rfl := wf.authority_unique authority authority'
-    exact none
+    exact dataFor_eq_none_iff.2 ⟨absent, source⟩
   | «alias» isAlias _ =>
     obtain ⟨zone', rr, authority', gives, data⟩ := isAlias
     obtain rfl := wf.authority_unique authority authority'
