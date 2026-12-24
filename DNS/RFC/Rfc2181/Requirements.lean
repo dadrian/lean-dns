@@ -16,13 +16,15 @@ open Rfc1034 Resolver
 /--
 5.4.1: when the name sought is an alias, only the record describing that alias is necessarily authoritative. Of an
 authoritative response that shows SNAME to be an alias, step 4c of the resolver keeps only CNAME records of the
-answer section whose owner is SNAME. The other records, which may have come from the server's cache, are neither
-cached nor returned: the resolver goes to step 1 with the canonical name and queries again.
+answer section whose owner is SNAME, or, when the alias is by a DNAME record (RFC 6672, 3.4.1, step 4d), only the
+DNAME records whose owner is above SNAME. The other records, which may have come from the server's cache, are
+neither cached nor returned: the resolver goes to step 1 with the canonical name and queries again.
 -/
 theorem alias_keepsOnlyCNAME {SNAME : Name} {STYPE : TYPE} {count : Int} {query response : Message} {target : Name}
     {answers : List RR} (h : analyze SNAME STYPE count query response = .alias target answers) :
-    ∀ rr ∈ answers, rr ∈ response.Answer ∧ rr.NAME ≈ SNAME ∧ rr.TYPE = .CNAME :=
-  fun rr mem => ⟨((analyze_alias h).1 rr mem).1, ((analyze_alias h).1 rr mem).2.2⟩
+    ∀ rr ∈ answers, rr ∈ response.Answer ∧
+      ((rr.NAME ≈ SNAME ∧ rr.TYPE = .CNAME) ∨ (rr.TYPE = .DNAME ∧ Rfc6672.IsBelow SNAME rr.NAME)) :=
+  fun rr mem => ⟨(analyze_alias h rr mem).1, (analyze_alias h rr mem).2.2⟩
 
 /--
 5.4.1: of an authoritative response that answers the request, step 4a of the resolver keeps and returns only records
@@ -40,6 +42,10 @@ theorem answer_keepsOnlySNAME {SNAME : Name} {STYPE : TYPE} {count : Int} {query
   · cases h
   · split at h
     · split at h
+      · split at h
+        · cases h
+        · cases h
+          exact ⟨nofun, nofun⟩
       · split at h
         · cases h
         · cases h

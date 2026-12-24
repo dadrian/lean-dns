@@ -41,15 +41,21 @@ theorem address_of_cname {rr : RR} (h : rr.TYPE = .CNAME) : rr.address? = none :
     rw [h] at this
     cases a <;> simp [Address.TYPE] at this
 
+theorem address_of_dname {rr : RR} (h : rr.TYPE = .DNAME) : rr.address? = none := by
+  cases eq : rr.address? with
+  | none => rfl
+  | some a =>
+    have := (type_of_address eq).1
+    rw [h] at this
+    cases a <;> simp [Address.TYPE] at this
+
 /-- The name is that of a name server, in an NS record of the zones. -/
 def Database.IsServer (db : Database) (host : Name) : Prop :=
   ∃ zone ∈ db.zones, ∃ ns ∈ zone.RRs, ns.RDATA = .NS host
 
-theorem Database.IsServer.spelled {db : Database} {host : Name} (h : db.IsServer host) (top : Name) :
-    host ∈ db.spellings top := by
-  obtain ⟨zone, zone_mem, ns, ns_mem, rdata⟩ := h
-  exact List.mem_cons_of_mem _ (List.mem_append_right _
-    (List.mem_filterMap.2 ⟨ns, db.mem_records zone_mem ns_mem, nsdname_of_rdata rdata⟩))
+theorem Database.IsServer.spelled {db : Database} {host : Name} (_h : db.IsServer host) (top : Name) :
+    host ∈ db.spellings top :=
+  db.mem_spellings top host
 
 theorem Database.IsServer.not_alias {db : Database} (wf : db.WellFormed) {host : Name} (h : db.IsServer host) :
     ¬ ∃ target, db.IsAlias host target := by
@@ -265,8 +271,8 @@ theorem send_cases {net : Network} {address : Address} {query response : Message
     exact .inr ⟨code, fault, rfl⟩
 
 theorem not_ns_of_type {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) {rr : RR}
-    (h : rr.TYPE = STYPE ∨ rr.TYPE = .CNAME) : rr.TYPE ≠ .NS := by
-  rcases h with h | h <;> rw [h] <;> rcases type with rfl | rfl <;> decide
+    (h : rr.TYPE = STYPE ∨ rr.TYPE = .CNAME ∨ rr.TYPE = .DNAME) : rr.TYPE ≠ .NS := by
+  rcases h with h | h | h <;> rw [h] <;> rcases type with rfl | rfl <;> decide
 
 /-- No request returns more records than this, for a name that is no alias. -/
 def Database.resultBound (db : Database) (top : Name) : Nat := (db.universe top).length + db.records.length + 1
@@ -358,10 +364,9 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           exact ⟨mem.1.1, mem.1.2.2⟩
       · split
         · next target found =>
-          obtain ⟨rr, mem, cname⟩ := List.exists_of_findSome?_eq_some found
           have h := ih_request target STYPE state type
-            (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv
-          exact ⟨h.1, h.2.1, fun plain => absurd ⟨target, cache_alias inv.ok found⟩ plain⟩
+            (db.mem_spellings top target) inv
+          exact ⟨h.1, h.2.1, fun plain => absurd ⟨target, cache_alias wf inv.ok found⟩ plain⟩
         · split
           · exact same SNAME state inv
           · exact ih_ask _ _ _ _ type spelled inv (inv.servers net.SBELT SNAME)
@@ -443,7 +448,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
-            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
+            have records := search_universe held top STYPE (aliasLimit zones)
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at records
             generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices))
@@ -454,12 +459,12 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have inv' := inv.answers full.2 (fun rr mem => not_ns_of_type type (records rr (inside rr mem).1).2)
                 (fun rr mem => (records rr (inside rr mem).1).1)
               refine ⟨inv', fun rr mem => mem_add.2 (.inl mem), fun plain => ?_⟩
-              have names := search_plain wf held ne ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) plain
+              have names := search_plain wf held ne (aliasLimit zones) plain
               rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at names
               refine ⟨fun host half => ?_, fun rrs is_data => ?_⟩
               · rcases half.of_add with old | ⟨rr, mem, at_name, -⟩
                 · exact .inl old
-                · exact .inr (Setoid.trans (Setoid.symm at_name) (names.2 rr (inside rr mem).1))
+                · exact .inr (Setoid.trans (Setoid.symm at_name) (inside rr mem).2.2)
               · obtain ⟨len, members⟩ := data rrs is_data
                 refine ⟨?_, fun rr mem => ⟨mem_add.2 (.inr (members rr mem).1), (members rr mem).2⟩⟩
                 have := names.1
@@ -469,7 +474,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
               have inv' := inv.delegation wf held full
               exact ih_ask _ _ _ _ type spelled inv' (inv'.servers net.SBELT SNAME)
             | «alias» target answers =>
-              obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
+              have kept := analyze_alias eq
               have inside : ∀ x ∈ answers,
                   x ∈ (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))).Answer :=
                 fun x x_mem => (kept x x_mem).1
@@ -480,7 +485,7 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
                              delegations := state.CACHE.delegations },
                   choices := state.choices + 1, silent := state.silent, ranOut := state.ranOut,
                   dead := state.dead, cut := state.cut } type
-                (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv'
+                (db.mem_spellings top target) inv'
               exact ⟨h.1, fun x x_mem => h.2.1 x (mem_add.2 (.inl x_mem)), fun plain => absurd ⟨target, full.1⟩ plain⟩
             | bizarre => exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
           · rw [analyze_failure]

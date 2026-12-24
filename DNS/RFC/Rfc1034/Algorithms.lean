@@ -1,5 +1,6 @@
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc4592
+import DNS.RFC.Rfc6672
 import DNS.RFC.Rfc9156
 
 /-!
@@ -11,7 +12,8 @@ the definitions of that document.
 
 The name server gives no recursive service and has no cache. The resolver starts from an empty cache, and no time
 passes during a request. Its work on a request is limited by a counter, as RFC 1035, 7.1, requires. Its queries ask
-for no more of a name than the name server needs (RFC 9156). Where the text leaves something open, or the top-level
+for no more of a name than the name server needs (RFC 9156). Both algorithms are as RFC 6672, 3.2 and 3.4.1, revise
+them for DNAME records. Where the text leaves something open, or the top-level
 statement in `DNS/Host.lean` needs more than the text says, the clause table records the departure.
 -/
 namespace DNS.RFC.Rfc1034
@@ -37,6 +39,8 @@ structure Found where
   authoritative : Bool := false
   /-- An authoritative name error is set (step 3c). -/
   nameError : Bool := false
+  /-- The substitution by a DNAME record would overflow the legal size of a domain name (step 3c; RFC 6672, 3.2). -/
+  tooLong : Bool := false
   Answer : List RR := []
   Authority : List RR := []
   Additional : List RR := []
@@ -84,6 +88,24 @@ def sourceOfSynthesis (zone : Zone) (QNAME : Name) : Option (List (List UInt8)) 
     Rfc4343.foldLabel asterisk :: Rfc4343.foldName encloser
 
 /--
+4.3.2, as RFC 6672, 3.2, revises step 3c: the DNAME record at the last label matched, for a QNAME that does not
+exist in the zone. The last label matched is the closest encloser of RFC 4592, 3.3.1. The search for it need not go
+on above the first name that exists: nothing exists below the owner of a DNAME record (RFC 6672, 2.4).
+-/
+def redirection (zone : Zone) (QNAME : Name) : Option RR :=
+  if Zone.Exists zone QNAME then none
+  else ((ancestors QNAME).find? fun name => Zone.Exists zone name).bind fun encloser =>
+    zone.RRs.find? fun rr => rr.TYPE = .DNAME ∧ rr.NAME ≈ encloser
+
+/--
+4.3.2: the number of CNAME records that the name server may follow for one query: as many as it holds CNAME and
+DNAME records. The text has no limit, and RFC 6672, 2.2, asks a server to be cautious in devoting resources to a
+query.
+-/
+def aliasLimit (zones : List Zone) : Nat :=
+  (zones.flatMap (·.RRs)).countP fun rr => rr.TYPE = .CNAME ∨ rr.TYPE = .DNAME
+
+/--
 4.3.2: steps 2 to 4 of the algorithm, for the QNAME of the query or for a name that it has reached by a CNAME
 record. `aliases` is the number of CNAME records that the name server may still follow.
 
@@ -95,8 +117,15 @@ The name error of part c is set for the name at which the search ends, also when
 RCODE of the response is that of the last round (RFC 6604, 3, and the example of RFC 2308, 2.1). The text of step
 3c sets it only if the name is the original QNAME.
 
+Step 3c is also as RFC 6672, 3.2, revises it: if QNAME does not exist and the last label matched has a DNAME
+record, the record is copied, with the CNAME record that is synthesized from it (RFC 6672, 3.1), and the search
+goes on with the name to which the DNAME record redirects QNAME. This comes before the look for the "*" label. If
+that name would be too long, the search ends, for the RCODE YXDOMAIN.
+
 The text has no end for a loop of aliases. Here the search stops where the CNAME records come back to a name that
-it has been at, and the answer has each record of the loop once (RFC 2181, 5.5).
+it has been at, and the answer has each record of the loop once (RFC 2181, 5.5). It also stops where it comes back
+to a DNAME record that it has used, so that the answer has no DNAME record twice: the rest is for the resolver to
+ask for.
 -/
 def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (QNAME : Name) : Found :=
   -- 2.
@@ -109,6 +138,28 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
       -- 4. There is no cache, so step 4 adds nothing to the referral.
       { Authority := NS, Additional := (NS.filterMap NSDNAME?).flatMap (addresses zones QCLASS) }
     | none =>
+      -- 3c. A match is impossible, and the last label matched has a DNAME record (RFC 6672, 3.2).
+      match redirection zone QNAME with
+      | some dname =>
+        match Rfc6672.redirected QNAME dname, aliases with
+        -- 3c. The substitution would overflow the legal size for a domain name: YXDOMAIN, with the DNAME record.
+        | none, _ => { authoritative := true, tooLong := true, Answer := [dname] }
+        -- 3c. Copy the DNAME record, synthesize a CNAME record, perform the substitution and go back to step 1.
+        | some target, aliases + 1 =>
+          let alias := Rfc6672.synthesize dname QNAME target
+          -- A query for the CNAME record itself is answered with the synthesized one (RFC 6672, 3.1).
+          if QTYPE = .CNAME then { authoritative := true, Answer := [dname, alias] }
+          else
+            let rest := search zones QTYPE QCLASS aliases target
+            -- The rest comes back to this name, or to this DNAME record: the answer ends before that.
+            let again := fun (rr : RR) => rr.NAME ≈ QNAME ∨ (rr.TYPE = .DNAME ∧ rr.NAME ≈ dname.NAME)
+            if rest.Answer.any fun rr => again rr then
+              { authoritative := true
+                Answer := dname :: alias :: rest.Answer.takeWhile fun rr => ¬ again rr }
+            -- The RCODE is that of the last round (RFC 6604, 3).
+            else { rest with authoritative := true, Answer := dname :: alias :: rest.Answer }
+        | some target, 0 => { authoritative := true, Answer := [dname, Rfc6672.synthesize dname QNAME target] }
+      | none =>
       let data : Option (List RR) :=
         -- 3a. The whole of QNAME is matched: the data is the records at the node.
         if Zone.Exists zone QNAME then
@@ -156,12 +207,14 @@ def algorithm (zones : List Zone) (query : Message) : Message :=
     { Header := { header with RCODE := .NotImplemented }, Question := question,
       Answer := [], Authority := [], Additional := [] }
   else
-    -- The name server follows at most as many CNAME records as it holds. The search stops at a loop before that.
-    let aliases := (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)
-    let found := search zones question.QTYPE question.QCLASS aliases question.QNAME
+    -- The name server follows at most as many CNAME records as it holds CNAME and DNAME records. The search stops
+    -- at a loop before that.
+    let found := search zones question.QTYPE question.QCLASS (aliasLimit zones) question.QNAME
     -- 6. The addresses of the name servers that the answer section names.
     let more := ((found.Answer.filterMap NSDNAME?).flatMap (addresses zones question.QCLASS))
-    { Header := { header with AA := found.authoritative, RCODE := if found.nameError then .NameError else .NoError }
+    -- The RCODE is YXDOMAIN if a DNAME record would make a name too long (RFC 6672, 2.2).
+    let RCODE := if found.nameError then .NameError else if found.tooLong then .YXDomain else .NoError
+    { Header := { header with AA := found.authoritative, RCODE }
       Question := question
       Answer := found.Answer
       Authority := found.Authority
@@ -303,13 +356,23 @@ def wholeZone (cache : CACHE) (SNAME : Name) : Option Name :=
     then some zone else none
   | none => none
 
+/--
+5.3.3, as RFC 6672, 3.4.1, revises step 1: the name to which a DNAME record in the cache redirects SNAME, if there
+is such a record and the name is not too long.
+-/
+def cachedRedirection (cache : CACHE) (SNAME : Name) : Option Name :=
+  (cache.answers.filter (·.CLASS = .IN)).findSome? (Rfc6672.redirected SNAME)
+
 /-- 5.3.3: what step 4 makes of a response. -/
 inductive Analysis where
   /-- 4a: the response answers the question or contains a name error. `answers` are the records to cache. -/
   | answer (result : Result) (answers : List RR)
   /-- 4b: the response contains a better delegation, of which these are the records to cache. -/
   | delegation (rrs : List RR)
-  /-- 4c: the response shows a CNAME that is not the answer itself. `answers` are the CNAME records to cache. -/
+  /--
+  4c: the response shows a CNAME that is not the answer itself. `answers` are the CNAME records to cache. Also 4d of
+  RFC 6672, 3.4.1: the response shows a DNAME that is not the answer itself, and `answers` are the DNAME records.
+  -/
   | alias (target : Name) (answers : List RR)
   /-- 4d: the response shows a server failure or other bizarre contents. -/
   | bizarre
@@ -329,21 +392,27 @@ def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Messag
     let Answer := response.Answer.filter (·.CLASS = .IN)
     -- Of the answer section of an authoritative response, only the records at SNAME are taken to be authoritative:
     -- when SNAME is an alias, the other records may have come from the server's cache (RFC 2181, 5.4.1).
-    let alias := (Answer.filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME?
-    let CNAMEs := Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = .CNAME
+    -- The DNAME records above SNAME (RFC 6672, 3.4.1, step 4d). Such a record is taken before a CNAME record at
+    -- SNAME, which a name server synthesizes from it (RFC 6672, 3.1): the resolver makes the substitution itself.
+    let DNAMEs := Answer.filter fun rr => rr.TYPE = .DNAME ∧ Rfc6672.IsBelow SNAME rr.NAME
+    let alias := (DNAMEs.findSome? (Rfc6672.redirected SNAME)).or
+      ((Answer.filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME?)
+    let CNAMEs := if DNAMEs.isEmpty then Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = .CNAME else DNAMEs
     match header.RCODE with
-    | .NameError =>
+    -- YXDOMAIN is the name error of a name that a DNAME record would make too long (RFC 6672, 2.2).
+    | .NameError | .YXDomain =>
       match alias with
-      -- 4c. The name error is that of the canonical name (RFC 6604, 3), for which the resolver asks again.
+      -- 4c, 4d. The error is that of the canonical name (RFC 6604, 3), for which the resolver asks again.
       | some target => .alias target CNAMEs
-      -- 4a. A name error from an authoritative server.
+      -- 4a. A name error from an authoritative server. 4d. The substitution would overflow the legal size for
+      -- a domain name: the error that the resolver returns for it is the name error.
       | none => .answer .nameError []
     | .NoError =>
       let data := Answer.filter fun rr => rr.NAME ≈ SNAME ∧ rr.TYPE = STYPE
       -- 4a. The required data from an authoritative server.
       if ¬ data.isEmpty then .answer (.data data) data
       else match alias with
-        -- 4c.
+        -- 4c, 4d.
         | some target => .alias target CNAMEs
         -- 4a. The name exists and has no data of the type, on the word of an authoritative server.
         | none => if response.Answer.isEmpty then .answer (.data []) [] else .bizarre
@@ -391,8 +460,9 @@ def request (SBELT : List Address) (send : Address → Message → Option Messag
     -- 1. See if the answer is in local information.
     let data := here.filter (·.TYPE = STYPE)
     if ¬ data.isEmpty then (.data data, state)
-    else match here.findSome? CNAME? with
-      -- 1. A CNAME that an earlier response showed (4c): change SNAME to the canonical name.
+    else match (here.findSome? CNAME?).or (cachedRedirection state.CACHE SNAME) with
+      -- 1. A CNAME that an earlier response showed (4c), or one that can be synthesized from a cached DNAME (RFC
+      -- 6672, 3.4.1, step 1): change SNAME to the canonical name.
       | some target => request SBELT send ids choice counter target STYPE state
       -- 2. Find the best servers to ask.
       | none =>

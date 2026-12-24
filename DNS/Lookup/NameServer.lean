@@ -113,6 +113,59 @@ theorem sourceOfSynthesis_eq_none {zone : Zone} {QNAME : Name} (h : sourceOfSynt
   rintro ⟨encloser, closest, -⟩
   exact not_isClosestEncloser_of_find h encloser closest
 
+/-! ## Step 3c: the DNAME record at the last label matched (RFC 6672, 3.2) -/
+
+/-- The DNAME record that step 3c finds is a DNAME record of the zone above QNAME. -/
+theorem redirection_eq_some {zone : Zone} {QNAME : Name} {dname : RR} (h : redirection zone QNAME = some dname) :
+    dname ∈ zone.RRs ∧ dname.TYPE = .DNAME ∧ Rfc6672.IsBelow QNAME dname.NAME := by
+  unfold redirection at h
+  split at h
+  · cases h
+  · next missing =>
+    obtain ⟨encloser, found, h⟩ := Option.bind_eq_some_iff.1 h
+    have holds := List.find?_some h
+    simp only [decide_eq_true_eq] at holds
+    have closest := isClosestEncloser_of_find found
+    refine ⟨List.mem_of_find?_eq_some h, holds.1, closest.1.congr_right (Setoid.symm holds.2), fun eq => ?_⟩
+    exact missing ((Zone.exists_congr (Setoid.trans eq holds.2)).2 closest.2.1)
+
+/--
+If step 3c finds no DNAME record, no DNAME record of the zone is above QNAME: nothing exists below the owner of
+a DNAME record, so the owner would be the last label matched.
+-/
+theorem redirection_eq_none {zone : Zone} (wf : Zone.WellFormed zone) (nothing : Rfc6672.NothingBelow zone.RRs)
+    {QNAME : Name} (h : redirection zone QNAME = none) {dname : RR} (mem : dname ∈ zone.RRs)
+    (type : dname.TYPE = .DNAME) : ¬ Rfc6672.IsBelow QNAME dname.NAME := by
+  intro below
+  have missing := below_not_exists nothing mem type below
+  have present : Zone.Exists zone dname.NAME :=
+    ⟨(dname_authoritative wf mem type).1, dname, mem, IsSubdomain.refl _⟩
+  unfold redirection at h
+  simp only [missing, ↓reduceIte] at h
+  cases found : (ancestors QNAME).find? fun name => Zone.Exists zone name with
+  | none =>
+    obtain ⟨a, a_mem, eq⟩ := exists_mem_ancestors below.1
+    have := List.find?_eq_none.1 found a a_mem
+    simp only [decide_eq_true_eq] at this
+    exact this ((Zone.exists_congr eq).2 present)
+  | some encloser =>
+    rw [found, Option.bind_some] at h
+    have closest := isClosestEncloser_of_find found
+    have above : IsSubdomain encloser dname.NAME := closest.2.2 dname.NAME below.1 present
+    by_cases same : encloser ≈ dname.NAME
+    · have := List.find?_eq_none.1 h dname mem
+      simp [type, Setoid.symm same] at this
+    · obtain ⟨-, rr, rr_mem, sub⟩ := closest.2.1
+      exact nothing dname mem type rr rr_mem (Rfc6672.IsBelow.of_subdomain sub ⟨above, same⟩)
+
+/-- If step 3c finds no DNAME record, the zone synthesizes no CNAME record for QNAME. -/
+theorem not_synthesizes_of_redirection {zone : Zone} (wf : Zone.WellFormed zone)
+    (nothing : Rfc6672.NothingBelow zone.RRs) {QNAME : Name} (h : redirection zone QNAME = none) (rr : RR) :
+    ¬ Zone.Synthesizes zone QNAME rr := by
+  intro synthesizes
+  obtain ⟨-, dname, mem, -, -, -, -, type, below⟩ := synthesizes.spec
+  exact redirection_eq_none wf nothing h mem type below
+
 /-- A record with another owner: what step 3c does to a record of the source of synthesis. -/
 def renamed (rr : RR) (name : Name) : RR := { rr with NAME := name }
 
@@ -138,7 +191,7 @@ theorem gives_of_mem_dataFor {zone : Zone} {QNAME : Name} {data : List RR} (h : 
   split at h
   · cases h
     simp only [List.mem_filter, decide_eq_true_eq] at mem
-    exact ⟨mem.2, rr, ⟨mem.1, .inl mem.2⟩, rfl⟩
+    exact ⟨mem.2, rr, .inl ⟨mem.1, .inl mem.2⟩, rfl⟩
   · next missing =>
     obtain ⟨source, source_eq, h⟩ := Option.bind_eq_some_iff.1 h
     split at h
@@ -146,12 +199,12 @@ theorem gives_of_mem_dataFor {zone : Zone} {QNAME : Name} {data : List RR} (h : 
       simp only [List.mem_map, List.mem_filter, decide_eq_true_eq] at mem
       obtain ⟨rr0, ⟨mem0, at_source⟩, rfl⟩ := mem
       exact ⟨Setoid.refl _, rr0,
-        ⟨mem0, .inr ⟨missing, (sourceOfSynthesis_eq_some source_eq _).2 at_source⟩⟩, rfl⟩
+        .inl ⟨mem0, .inr ⟨missing, (sourceOfSynthesis_eq_some source_eq _).2 at_source⟩⟩, rfl⟩
     · cases h
 
-/-- Each record that the zone gives for a name of its domain is among those that steps 3a and 3c take. -/
+/-- Each record that the zone holds for a name of its domain is among those that steps 3a and 3c take. -/
 theorem mem_dataFor_of_gives {zone : Zone} {QNAME : Name} (sub : IsSubdomain QNAME zone.origin) {rr0 : RR}
-    (gives : Zone.Gives zone QNAME rr0) :
+    (gives : Zone.Holds zone QNAME rr0) :
     ∃ data, dataFor zone QNAME = some data ∧ ∃ rr ∈ data, rr = renamed rr0 rr.NAME := by
   unfold dataFor
   obtain ⟨mem0, at_name | ⟨missing, source⟩⟩ := gives
@@ -200,7 +253,7 @@ def DataAt (zone : Zone) (name : Name) (type : TYPE) (rrs : List RR) : Prop :=
 /--
 An answer section for a name that an alias led to: nothing, or the records of the type that the authoritative
 zone gives for a name that is not an alias, or a CNAME record of the database followed by such a section for
-the canonical name.
+the canonical name. A DNAME record of the database may come before any of these (RFC 6672, 3.1).
 -/
 inductive Chain (db : Database) (type : TYPE) : Name → List RR → Prop
   | nil {name} : Chain db type name []
@@ -209,6 +262,8 @@ inductive Chain (db : Database) (type : TYPE) : Name → List RR → Prop
   | alias {name rr target rest} : rr.NAME ≈ name → rr.CLASS = .IN → CNAME? rr = some target →
       db.IsAlias name target →
       Chain db type target rest → Chain db type name (rr :: rest)
+  | dname {name rr rest zone} : zone ∈ db.zones → rr ∈ zone.RRs → rr.TYPE = .DNAME →
+      Chain db type name rest → Chain db type name (rr :: rest)
 
 theorem takeWhile_all {α} {p : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, p a = true) → l.takeWhile p = l
   | [], _ => rfl
@@ -216,34 +271,53 @@ theorem takeWhile_all {α} {p : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, 
     rw [List.takeWhile_cons, h a List.mem_cons_self]
     exact congrArg _ (takeWhile_all fun b mem => h b (List.mem_cons_of_mem _ mem))
 
-/-- An answer section for a name stays one when it is cut before the first record at some name. -/
+/--
+An answer section for a name stays one when it is cut before the first record that fails a test on the name and the
+type of a record.
+-/
 theorem Chain.takeWhile {db : Database} {type : TYPE} {name : Name} {rrs : List RR} (chain : Chain db type name rrs)
-    (at_name : Name) : Chain db type name (rrs.takeWhile fun rr => ¬ rr.NAME ≈ at_name) := by
+    (p : RR → Bool) (respects : ∀ a b : RR, a.NAME ≈ b.NAME → a.TYPE = b.TYPE → p a = p b) :
+    Chain db type name (rrs.takeWhile p) := by
   induction chain with
   | nil => exact .nil
   | @data name zone rrs authority plain data =>
-    by_cases here : name ≈ at_name
-    · cases rrs with
-      | nil => exact .nil
-      | cons head rest =>
-        have : head.NAME ≈ at_name := Setoid.trans (data.1 head List.mem_cons_self).1 here
-        simp only [List.takeWhile_cons, this, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+    cases rrs with
+    | nil => exact .nil
+    | cons head rest =>
+      cases keep : p head with
+      | false =>
+        simp only [List.takeWhile_cons, keep, Bool.false_eq_true, ↓reduceIte]
         exact .nil
-    · have all : rrs.takeWhile (fun rr => ¬ rr.NAME ≈ at_name) = rrs :=
-        takeWhile_all fun rr mem =>
-          decide_eq_true fun h => here (Setoid.trans (Setoid.symm (data.1 rr mem).1) h)
-      rw [all]
-      exact .data authority plain data
+      | true =>
+        have all : (head :: rest).takeWhile p = head :: rest :=
+          takeWhile_all fun rr mem => by
+            rw [← keep]
+            exact respects _ _ (Setoid.trans (data.1 rr mem).1 (Setoid.symm (data.1 head List.mem_cons_self).1))
+              ((data.1 rr mem).2.1.trans (data.1 head List.mem_cons_self).2.1.symm)
+        rw [all]
+        exact .data authority plain data
   | @alias name rr target rest at_rr cls cname isAlias _ ih =>
-    by_cases here : rr.NAME ≈ at_name
-    · simp only [List.takeWhile_cons, here, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+    cases keep : p rr with
+    | false =>
+      simp only [List.takeWhile_cons, keep, Bool.false_eq_true, ↓reduceIte]
       exact .nil
-    · simp only [List.takeWhile_cons, here, not_false_eq_true, decide_true, ↓reduceIte]
+    | true =>
+      simp only [List.takeWhile_cons, keep, ↓reduceIte]
       exact .alias at_rr cls cname isAlias ih
+  | @dname name rr rest zone zone_mem mem type _ ih =>
+    cases keep : p rr with
+    | false =>
+      simp only [List.takeWhile_cons, keep, Bool.false_eq_true, ↓reduceIte]
+      exact .nil
+    | true =>
+      simp only [List.takeWhile_cons, keep, ↓reduceIte]
+      exact .dname zone_mem mem type ih
 
 theorem no_gives_of_dataFor_none {zone : Zone} {QNAME : Name} (sub : IsSubdomain QNAME zone.origin)
+    (plain : ∀ rr, ¬ Zone.Synthesizes zone QNAME rr)
     (h : dataFor zone QNAME = none) (rr0 : RR) : ¬ Zone.Gives zone QNAME rr0 := by
-  intro gives
+  rintro (gives | synthesizes)
+  case inr => exact plain rr0 synthesizes
   obtain ⟨data, eq, -⟩ := mem_dataFor_of_gives sub gives
   rw [h] at eq
   cases eq
@@ -257,17 +331,18 @@ theorem isAlias_of_find {db : Database} {zone : Zone} {QNAME : Name} {data : Lis
   simp only [decide_eq_true_eq] at type
   obtain ⟨name, rr0, gives, eq⟩ := gives_of_mem_dataFor h (List.mem_of_find?_eq_some found)
   obtain ⟨target, cname⟩ := cname_of_type type
-  refine ⟨name, (congrArg RR.CLASS eq).trans (internet rr0 gives.1), target, cname, zone, rr0, authority, gives, ?_⟩
+  refine ⟨name, (congrArg RR.CLASS eq).trans (gives.class internet), target, cname, zone, rr0, authority, gives, ?_⟩
   rw [eq, renamed_cname] at cname
   exact rdata_of_cname cname
 
 /-- If no CNAME record is among those that steps 3a and 3c take, the name is no alias, and step 3 copies its data. -/
 theorem dataAt_of_find_none {zone : Zone} {QNAME : Name} {data : List RR} (sub : IsSubdomain QNAME zone.origin)
-    (h : dataFor zone QNAME = some data) (none : data.find? (·.TYPE = .CNAME) = none) (QTYPE : TYPE) :
+    (plain : ∀ rr, ¬ Zone.Synthesizes zone QNAME rr) (h : dataFor zone QNAME = some data) (none : data.find? (·.TYPE = .CNAME) = none) (QTYPE : TYPE) :
     (∀ rr0, Zone.Gives zone QNAME rr0 → rr0.TYPE ≠ .CNAME) ∧
       DataAt zone QNAME QTYPE (data.filter (·.TYPE = QTYPE)) := by
   have complete : ∀ rr0, Zone.Gives zone QNAME rr0 → ∃ rr ∈ data, rr = renamed rr0 rr.NAME := by
-    intro rr0 gives
+    rintro rr0 (gives | synthesizes)
+    case inr => exact absurd synthesizes (plain rr0)
     obtain ⟨data', eq, found⟩ := mem_dataFor_of_gives sub gives
     rw [h] at eq
     cases eq
@@ -306,27 +381,71 @@ theorem Missing.no_address {db : Database} (wf : db.WellFormed) {name : Name} (m
 
 /--
 What steps 2 to 4 find for a name, in the Internet class and for a type other than CNAME, whatever zones of a
-well-formed database the name server holds. One of four:
+well-formed database the name server holds. One of five:
 
 - nothing with authority: a referral, or no zone above the name;
 - the authoritative zone gives no record for the name: a name error;
-- the name is an alias: its CNAME record, and then what is found for the canonical name. A name error is then
-  that of the canonical name, for which the database has nothing (RFC 6604, 3);
-- the name is no alias: the records of the type that the authoritative zone gives.
+- the name is an alias: its CNAME record, and then what is found for the canonical name. The CNAME record may be
+  one that is synthesized from a DNAME record, which then comes before it (RFC 6672, 3.1). A name error is then
+  that of the canonical name, for which the database has nothing (RFC 6604, 3), and so is a name that is too long;
+- the name is no alias: the records of the type that the authoritative zone gives;
+- a DNAME record would make the name too long (RFC 6672, 2.2): the authoritative zone gives no record for it.
 -/
+def Spec (db : Database) (QTYPE : TYPE) (QNAME : Name) (found : Found) : Prop :=
+  (found.authoritative = false ∧ found.nameError = false ∧ found.tooLong = false ∧ found.Answer = []) ∨
+  (found.authoritative = true ∧ found.nameError = true ∧ found.Answer = [] ∧
+    ∃ zone, db.IsAuthority QNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone QNAME rr0) ∨
+  (found.authoritative = true ∧
+    (found.nameError = true ∨ found.tooLong = true → ∃ target, db.IsAlias QNAME target ∧ Missing db target) ∧
+    ∃ pre rr target rest, found.Answer = pre ++ rr :: rest ∧
+    (∀ d ∈ pre, d.TYPE = .DNAME ∧ Rfc6672.IsBelow QNAME d.NAME ∧ d.CLASS = .IN ∧ ∃ zone ∈ db.zones, d ∈ zone.RRs) ∧
+    rr.NAME ≈ QNAME ∧ rr.CLASS = .IN ∧ CNAME? rr = some target ∧ db.IsAlias QNAME target ∧
+    Chain db QTYPE target rest) ∨
+  (found.authoritative = true ∧ found.nameError = false ∧ found.tooLong = false ∧
+    ∃ zone, db.IsAuthority QNAME zone ∧
+    (∀ rr0, Zone.Gives zone QNAME rr0 → rr0.TYPE ≠ .CNAME) ∧ DataAt zone QNAME QTYPE found.Answer) ∨
+  (found.authoritative = true ∧ found.nameError = false ∧ found.tooLong = true ∧
+    (∃ d, found.Answer = [d] ∧ d.TYPE = .DNAME ∧ Rfc6672.IsBelow QNAME d.NAME ∧ d.CLASS = .IN ∧
+      ∃ zone ∈ db.zones, d ∈ zone.RRs) ∧
+    ∃ zone, db.IsAuthority QNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone QNAME rr0)
+
+/-- DNAME records of the database may come before an answer section. -/
+theorem Chain.pre {db : Database} {type : TYPE} {name : Name} {rrs : List RR} (chain : Chain db type name rrs) :
+    ∀ (pre : List RR), (∀ d ∈ pre, d.TYPE = .DNAME ∧ ∃ zone ∈ db.zones, d ∈ zone.RRs) →
+      Chain db type name (pre ++ rrs)
+  | [], _ => chain
+  | d :: pre, h =>
+    let ⟨type, _, zone_mem, mem⟩ := h d List.mem_cons_self
+    .dname zone_mem mem type (Chain.pre chain pre fun x x_mem => h x (List.mem_cons_of_mem _ x_mem))
+
+/-- What steps 2 to 4 find for a name is an answer section for the name. -/
+theorem Spec.chain {db : Database} {QTYPE : TYPE} {QNAME : Name} {found : Found} (spec : Spec db QTYPE QNAME found) :
+    Chain db QTYPE QNAME found.Answer := by
+  rcases spec with ⟨-, -, -, e⟩ | ⟨-, -, e, -⟩ | ⟨-, -, pre, rr, target, rest, e, dnames, name, cls, cname, isAlias, chain⟩ |
+    ⟨-, -, -, zone, authority, none, data⟩ | ⟨-, -, -, ⟨d, e, type, -, -, zone, zone_mem, mem⟩, -⟩
+  · rw [e]; exact .nil
+  · rw [e]; exact .nil
+  · rw [e]
+    exact (Chain.alias name cls cname isAlias chain).pre pre fun d mem => ⟨(dnames d mem).1, (dnames d mem).2.2.2⟩
+  · exact .data authority none data
+  · rw [e]; exact .dname zone_mem mem type .nil
+
+/-- If steps 2 to 4 end in an error for a name, the database has nothing for the name. -/
+theorem Spec.missing {db : Database} {QTYPE : TYPE} {QNAME : Name} {found : Found} (spec : Spec db QTYPE QNAME found)
+    (error : found.nameError = true ∨ found.tooLong = true) : Missing db QNAME := by
+  rcases spec with ⟨-, no, no', -⟩ | ⟨-, -, -, zone, authority, nothing⟩ | ⟨-, missing, -⟩ | ⟨-, no, no', -⟩ |
+    ⟨-, -, -, -, zone, authority, nothing⟩
+  · rw [no, no'] at error; simp at error
+  · exact .here authority nothing
+  · obtain ⟨target, isAlias, missing⟩ := missing error
+    exact .alias isAlias missing
+  · rw [no, no'] at error; simp at error
+  · exact .here authority nothing
+
+/-- `Spec` holds of what steps 2 to 4 find. -/
 theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
     (held : ∀ zone ∈ zones, zone ∈ db.zones) {QTYPE : TYPE} (type : QTYPE ≠ .CNAME) (aliases : Nat)
-    (QNAME : Name) :
-    let found := search zones QTYPE .IN aliases QNAME
-    (found.authoritative = false ∧ found.nameError = false ∧ found.Answer = []) ∨
-    (found.authoritative = true ∧ found.nameError = true ∧ found.Answer = [] ∧
-      ∃ zone, db.IsAuthority QNAME zone ∧ ∀ rr0, ¬ Zone.Gives zone QNAME rr0) ∨
-    (found.authoritative = true ∧ (found.nameError = true → ∃ target, db.IsAlias QNAME target ∧ Missing db target) ∧
-      ∃ rr target rest, found.Answer = rr :: rest ∧
-      rr.NAME ≈ QNAME ∧ rr.CLASS = .IN ∧ CNAME? rr = some target ∧ db.IsAlias QNAME target ∧
-      Chain db QTYPE target rest) ∨
-    (found.authoritative = true ∧ found.nameError = false ∧ ∃ zone, db.IsAuthority QNAME zone ∧
-      (∀ rr0, Zone.Gives zone QNAME rr0 → rr0.TYPE ≠ .CNAME) ∧ DataAt zone QNAME QTYPE found.Answer) := by
+    (QNAME : Name) : Spec db QTYPE QNAME (search zones QTYPE .IN aliases QNAME) := by
   induction aliases generalizing QNAME with
   | zero =>
     unfold search
@@ -334,40 +453,88 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
     · next zone nearest =>
       obtain ⟨mem, -, sub, -⟩ := nearestZone_eq_some nearest
       split
-      · exact .inl ⟨rfl, rfl, rfl⟩
+      · exact .inl ⟨rfl, rfl, rfl, rfl⟩
       · next no_cut =>
         have authority := wf.isAuthority (held zone mem) (cut_eq_none sub no_cut)
         have internet : ∀ rr ∈ zone.RRs, rr.CLASS = .IN := fun rr rr_mem =>
           ((wf.zone _ (held zone mem)).CLASS rr rr_mem).trans (wf.internet _ (held zone mem))
+        split
+        · next dname redirection =>
+          obtain ⟨d_mem, d_type, below⟩ := redirection_eq_some redirection
+          cases redirected : Rfc6672.redirected QNAME dname with
+          | none =>
+            exact .inr (.inr (.inr (.inr ⟨rfl, rfl, rfl,
+              ⟨dname, rfl, d_type, below, internet dname d_mem, zone, held zone mem, d_mem⟩, zone, authority,
+              gives_nothing_of_tooLong (wf.zone _ (held zone mem)) (wf.below _ (held zone mem))
+                (wf.dname _ (held zone mem)) d_mem d_type below redirected⟩)))
+          | some target =>
+            refine .inr (.inr (.inl ⟨rfl, by simp, [dname], Rfc6672.synthesize dname QNAME target, target, [], rfl,
+              ?_, Setoid.refl _, internet dname d_mem, rfl, wf.isAlias_of_redirected (held zone mem) d_mem redirected,
+              .nil⟩))
+            intro d d_in
+            obtain rfl := List.mem_singleton.1 d_in
+            exact ⟨d_type, below, internet d d_mem, zone, held zone mem, d_mem⟩
+        next redirection =>
+        have plain := not_synthesizes_of_redirection (wf.zone _ (held zone mem)) (wf.below _ (held zone mem))
+          redirection
         generalize data_eq : ite (Zone.Exists zone QNAME) _ _ = data
         replace data_eq : dataFor zone QNAME = data := data_eq
         cases data with
-        | none => exact .inr (.inl ⟨rfl, rfl, rfl, zone, authority, no_gives_of_dataFor_none sub data_eq⟩)
+        | none => exact .inr (.inl ⟨rfl, rfl, rfl, zone, authority, no_gives_of_dataFor_none sub plain data_eq⟩)
         | some data =>
           simp only [type, ↓reduceIte]
           cases found : data.find? (·.TYPE = .CNAME) with
           | some rr =>
             obtain ⟨name, cls, target, cname, isAlias⟩ := isAlias_of_find authority internet data_eq found
-            exact .inr (.inr (.inl ⟨rfl, nofun, rr, target, [], rfl, name, cls, cname, isAlias, .nil⟩))
+            exact .inr (.inr (.inl ⟨rfl, by simp, [], rr, target, [], rfl, nofun, name, cls, cname, isAlias, .nil⟩))
           | none =>
-            have copied := dataAt_of_find_none sub data_eq found QTYPE
-            exact .inr (.inr (.inr ⟨rfl, rfl, zone, authority, copied.1, copied.2⟩))
-    · exact .inl ⟨rfl, rfl, rfl⟩
+            have copied := dataAt_of_find_none sub plain data_eq found QTYPE
+            exact .inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, zone, authority, copied.1, copied.2⟩)))
+    · exact .inl ⟨rfl, rfl, rfl, rfl⟩
   | succ aliases ih =>
     unfold search
     split
     · next zone nearest =>
       obtain ⟨mem, -, sub, -⟩ := nearestZone_eq_some nearest
       split
-      · exact .inl ⟨rfl, rfl, rfl⟩
+      · exact .inl ⟨rfl, rfl, rfl, rfl⟩
       · next no_cut =>
         have authority := wf.isAuthority (held zone mem) (cut_eq_none sub no_cut)
         have internet : ∀ rr ∈ zone.RRs, rr.CLASS = .IN := fun rr rr_mem =>
           ((wf.zone _ (held zone mem)).CLASS rr rr_mem).trans (wf.internet _ (held zone mem))
+        split
+        · next dname redirection =>
+          obtain ⟨d_mem, d_type, below⟩ := redirection_eq_some redirection
+          cases redirected : Rfc6672.redirected QNAME dname with
+          | none =>
+            exact .inr (.inr (.inr (.inr ⟨rfl, rfl, rfl,
+              ⟨dname, rfl, d_type, below, internet dname d_mem, zone, held zone mem, d_mem⟩, zone, authority,
+              gives_nothing_of_tooLong (wf.zone _ (held zone mem)) (wf.below _ (held zone mem))
+                (wf.dname _ (held zone mem)) d_mem d_type below redirected⟩)))
+          | some target =>
+            have isAlias := wf.isAlias_of_redirected (held zone mem) d_mem redirected
+            have pre : ∀ d ∈ [dname], d.TYPE = .DNAME ∧ Rfc6672.IsBelow QNAME d.NAME ∧ d.CLASS = .IN ∧
+                ∃ zone ∈ db.zones, d ∈ zone.RRs := by
+              intro d d_in
+              obtain rfl := List.mem_singleton.1 d_in
+              exact ⟨d_type, below, internet d d_mem, zone, held zone mem, d_mem⟩
+            have ih' := ih target
+            simp only [type, ↓reduceIte]
+            split
+            · refine .inr (.inr (.inl ⟨rfl, by simp, [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
+                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain.takeWhile _ ?_⟩))
+              intro a b same_name same_type
+              simp only [same_type, equiv_iff.1 same_name, equiv_iff]
+            · exact .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ih'.missing error⟩,
+                [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
+                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain⟩))
+        next redirection =>
+        have plain := not_synthesizes_of_redirection (wf.zone _ (held zone mem)) (wf.below _ (held zone mem))
+          redirection
         generalize data_eq : ite (Zone.Exists zone QNAME) _ _ = data
         replace data_eq : dataFor zone QNAME = data := data_eq
         cases data with
-        | none => exact .inr (.inl ⟨rfl, rfl, rfl, zone, authority, no_gives_of_dataFor_none sub data_eq⟩)
+        | none => exact .inr (.inl ⟨rfl, rfl, rfl, zone, authority, no_gives_of_dataFor_none sub plain data_eq⟩)
         | some data =>
           simp only [type, ↓reduceIte]
           cases found : data.find? (·.TYPE = .CNAME) with
@@ -375,31 +542,17 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
             obtain ⟨name, cls, target, cname, isAlias⟩ := isAlias_of_find authority internet data_eq found
             simp only [cname]
             have ih' := ih target
-            dsimp only at ih'
-            have chain : Chain db QTYPE target (search zones QTYPE .IN aliases target).Answer := by
-              rcases ih' with ⟨-, -, e⟩ | ⟨-, -, e, -⟩ |
-                ⟨-, -, rr', target', rest, e, name', cls', cname', isAlias', chain⟩ |
-                ⟨-, -, zone', authority', none', data'⟩
-              · rw [e]; exact .nil
-              · rw [e]; exact .nil
-              · rw [e]; exact .alias name' cls' cname' isAlias' chain
-              · exact .data authority' none' data'
             split
-            · exact .inr (.inr (.inl ⟨rfl, nofun, rr, target, _, rfl, name, cls, cname, isAlias,
-                chain.takeWhile rr.NAME⟩))
-            refine .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ?_⟩,
-              rr, target, _, rfl, name, cls, cname, isAlias, chain⟩))
-            replace error : (search zones QTYPE .IN aliases target).nameError = true := error
-            rcases ih' with ⟨-, no, -⟩ | ⟨-, -, -, zone', authority', nothing⟩ | ⟨-, missing, -⟩ | ⟨-, no, -⟩
-            · rw [no] at error; cases error
-            · exact .here authority' nothing
-            · obtain ⟨target', isAlias', missing'⟩ := missing error
-              exact .alias isAlias' missing'
-            · rw [no] at error; cases error
+            · refine .inr (.inr (.inl ⟨rfl, by simp, [], rr, target, _, rfl, nofun, name, cls, cname, isAlias,
+                ih'.chain.takeWhile _ ?_⟩))
+              intro a b same_name _
+              simp only [equiv_iff.1 same_name, equiv_iff]
+            · exact .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ih'.missing error⟩,
+                [], rr, target, _, rfl, nofun, name, cls, cname, isAlias, ih'.chain⟩))
           | none =>
-            have copied := dataAt_of_find_none sub data_eq found QTYPE
-            exact .inr (.inr (.inr ⟨rfl, rfl, zone, authority, copied.1, copied.2⟩))
-    · exact .inl ⟨rfl, rfl, rfl⟩
+            have copied := dataAt_of_find_none sub plain data_eq found QTYPE
+            exact .inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, zone, authority, copied.1, copied.2⟩)))
+    · exact .inl ⟨rfl, rfl, rfl, rfl⟩
 
 theorem of_mem_takeWhile {α} {p : α → Bool} {w : α} : ∀ {l : List α}, w ∈ l.takeWhile p → p w = true
   | [], mem => by cases mem
@@ -425,13 +578,23 @@ theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .C
     refine List.Pairwise.imp_of_mem (R := fun _ _ => True) ?_ (List.pairwise_of_forall fun _ _ => trivial)
     intro a b a_mem _ _ is_cname
     exact absurd ((of_decide_eq_true (List.mem_filter.1 a_mem).2).symm.trans is_cname) type
+  have first {dname : RR} (d_type : dname.TYPE = .DNAME) {rest : List RR}
+      (h : rest.Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME) :
+      (dname :: rest).Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME :=
+    .cons (fun b _ is_cname => absurd (d_type.symm.trans is_cname) (by decide)) h
   induction aliases generalizing QNAME with
   | zero =>
     unfold search
     split
     · split
       · exact .nil
-      · generalize ite (Zone.Exists _ QNAME) _ _ = data
+      · split
+        · next dname redirection =>
+          obtain ⟨-, d_type, -⟩ := redirection_eq_some redirection
+          cases Rfc6672.redirected QNAME dname with
+          | none => exact List.pairwise_singleton _ _
+          | some target => exact first d_type (List.pairwise_singleton _ _)
+        generalize ite (Zone.Exists _ QNAME) _ _ = data
         cases data with
         | none => exact .nil
         | some data =>
@@ -445,7 +608,22 @@ theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .C
     split
     · split
       · exact .nil
-      · generalize ite (Zone.Exists _ QNAME) _ _ = data
+      · split
+        · next dname redirection =>
+          obtain ⟨-, d_type, -⟩ := redirection_eq_some redirection
+          cases Rfc6672.redirected QNAME dname with
+          | none => exact List.pairwise_singleton _ _
+          | some target =>
+            simp only [type, ↓reduceIte]
+            split
+            · refine first d_type (.cons (fun b mem _ at_name => ?_) ((ih _).sublist (List.takeWhile_sublist _)))
+              have := of_mem_takeWhile (p := fun rr : RR =>
+                decide (¬ (rr.NAME ≈ QNAME ∨ (rr.TYPE = .DNAME ∧ rr.NAME ≈ dname.NAME)))) mem
+              exact of_decide_eq_true this (.inl at_name)
+            · next never =>
+              exact first d_type (.cons (fun b mem _ at_name =>
+                never (List.any_eq_true.2 ⟨b, mem, decide_eq_true (.inl at_name)⟩)) (ih _))
+        generalize ite (Zone.Exists _ QNAME) _ _ = data
         cases data with
         | none => exact .nil
         | some data =>

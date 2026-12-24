@@ -180,3 +180,108 @@ theorem of_asked {α : Type} {c : Prop} [Decidable c] {x : Option α} {p : α �
       · cases h
 
 end DNS
+
+/-! ## The substitution of a DNAME record (RFC 6672, 2.2) -/
+
+namespace DNS.RFC.Rfc6672
+open Rfc1034
+
+theorem IsBelow.congr_left {a b owner : Name} (h : a ≈ b) (below : IsBelow a owner) : IsBelow b owner :=
+  ⟨below.1.congr_left h, fun eq => below.2 (Setoid.trans h eq)⟩
+
+theorem IsBelow.congr_right {a owner other : Name} (h : owner ≈ other) (below : IsBelow a owner) :
+    IsBelow a other :=
+  ⟨below.1.congr_right h, fun eq => below.2 (Setoid.trans eq (Setoid.symm h))⟩
+
+/-- A name below a name has more labels. -/
+theorem IsBelow.length_lt {a owner : Name} (below : IsBelow a owner) : owner.labels.length < a.labels.length :=
+  below.1.length_lt below.2
+
+/-- A name in the domain of a name below the owner is below the owner. -/
+theorem IsBelow.of_subdomain {a b owner : Name} (sub : IsSubdomain a b) (below : IsBelow b owner) :
+    IsBelow a owner :=
+  ⟨sub.trans below.1, fun eq => by
+    have := sub.length_le
+    have := below.length_lt
+    have := length_eq_of_equiv eq
+    omega⟩
+
+/-- Of two names that have a name in their domains, one is below the other, or they are the same. -/
+theorem IsBelow.total {name a b : Name} (ha : IsSubdomain name a) (hb : IsSubdomain name b) :
+    a ≈ b ∨ IsBelow a b ∨ IsBelow b a := by
+  by_cases eq : a ≈ b
+  · exact .inl eq
+  · rcases IsSubdomain.total ha hb with sub | sub
+    · exact .inr (.inl ⟨sub, eq⟩)
+    · exact .inr (.inr ⟨sub, fun h => eq (Setoid.symm h)⟩)
+
+theorem substitute_eq_some {name owner target result : Name} (h : substitute name owner target = some result) :
+    IsBelow name owner ∧
+      result.labels = name.labels.take (name.labels.length - owner.labels.length) ++ target.labels := by
+  unfold substitute at h
+  split at h
+  · next below =>
+    dsimp only at h
+    split at h
+    · cases h
+      exact ⟨below, rfl⟩
+    · cases h
+  · cases h
+
+private theorem lengths_of_equiv {a b : Name} (h : a ≈ b) :
+    a.labels.map (·.octets.length + 1) = b.labels.map (·.octets.length + 1) := by
+  have := congrArg (List.map fun l : List UInt8 => l.length + 1) (equiv_iff.1 h)
+  simpa [Rfc4343.foldName, Rfc4343.foldLabel, Function.comp_def] using this
+
+/--
+The substitution does not depend on the case of the name: for the same name in another case it gives the same
+name, in another case, and it is too long for both or for neither.
+-/
+theorem substitute_congr {a b owner target result : Name} (eq : a ≈ b)
+    (h : substitute a owner target = some result) :
+    ∃ other, substitute b owner target = some other ∧ result ≈ other := by
+  obtain ⟨below, labels⟩ := substitute_eq_some h
+  have length := length_eq_of_equiv eq
+  have sum : (((b.labels.take (b.labels.length - owner.labels.length) ++ target.labels).map
+      (·.octets.length + 1)).sum + 1 ≤ 255) := by
+    have := result.length_le
+    rw [labels, length] at this
+    rw [List.map_append, List.map_take] at this ⊢
+    rwa [← lengths_of_equiv eq]
+  refine ⟨⟨_, sum⟩, ?_, ?_⟩
+  · unfold substitute
+    simp only [below.congr_left eq, ↓reduceIte, sum, ↓reduceDIte]
+  · rw [equiv_iff]
+    simp only [Rfc4343.foldName, labels, List.map_append, List.map_take, length]
+    have := equiv_iff.1 eq
+    simp only [Rfc4343.foldName] at this
+    rw [this]
+
+theorem type_of_dname? {rr : RR} {target : Name} (h : DNAME? rr = some target) : rr.TYPE = .DNAME := by
+  obtain ⟨_, _, _, data⟩ := rr
+  cases data <;> first | rfl | cases h
+
+theorem dname?_of_type {rr : RR} (h : rr.TYPE = .DNAME) : ∃ target, DNAME? rr = some target := by
+  obtain ⟨_, _, _, data⟩ := rr
+  cases data <;> first | exact ⟨_, rfl⟩ | cases h
+
+/-- A record that redirects a name is a DNAME record above it, and the name is that of the substitution. -/
+theorem redirected_eq_some {name result : Name} {rr : RR} (h : redirected name rr = some result) :
+    rr.TYPE = .DNAME ∧ IsBelow name rr.NAME ∧
+      ∃ target, DNAME? rr = some target ∧ substitute name rr.NAME target = some result := by
+  obtain ⟨target, dname, sub⟩ := Option.bind_eq_some_iff.1 h
+  exact ⟨type_of_dname? dname, (substitute_eq_some sub).1, target, dname, sub⟩
+
+theorem redirected_congr {a b result : Name} {rr : RR} (eq : a ≈ b) (h : redirected a rr = some result) :
+    ∃ other, redirected b rr = some other ∧ result ≈ other := by
+  obtain ⟨target, dname, sub⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨other, sub', same⟩ := substitute_congr eq sub
+  exact ⟨other, by simp [redirected, dname, sub'], same⟩
+
+/-- The record that is synthesized for a name: a CNAME record at the name, for the name of the substitution. -/
+theorem synthesized_eq_some {name : Name} {dname rr : RR} (h : synthesized dname name = some rr) :
+    ∃ target, redirected name dname = some target ∧ rr = synthesize dname name target := by
+  obtain ⟨target, redirected, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact ⟨target, redirected, rfl⟩
+
+end DNS.RFC.Rfc6672

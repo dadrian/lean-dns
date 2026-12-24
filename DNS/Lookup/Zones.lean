@@ -146,12 +146,16 @@ theorem Zone.isClosestEncloser_congr {zone : Zone} {a b encloser : Name} (h : a 
   unfold Zone.IsClosestEncloser IsSubdomain
   rw [equiv_iff.1 h]
 
-theorem Zone.Gives.congr {zone : Zone} {a b : Name} {rr : RR} (h : a ≈ b) (gives : Zone.Gives zone a rr) :
-    Zone.Gives zone b rr := by
-  refine ⟨gives.1, gives.2.imp (Setoid.trans · h) ?_⟩
+theorem Zone.Holds.congr {zone : Zone} {a b : Name} {rr : RR} (h : a ≈ b) (holds : Zone.Holds zone a rr) :
+    Zone.Holds zone b rr := by
+  refine ⟨holds.1, holds.2.imp (Setoid.trans · h) ?_⟩
   rintro ⟨missing, encloser, closest, source⟩
   exact ⟨fun present => missing ((Zone.exists_congr h).2 present), encloser,
     (Zone.isClosestEncloser_congr h).1 closest, source⟩
+
+theorem Zone.Gives.congr {zone : Zone} {a b : Name} {rr : RR} (h : a ≈ b) (gives : Zone.Gives zone a rr) :
+    Zone.Gives zone b rr :=
+  gives.imp (·.congr h) fun ⟨at_name, synthesized⟩ => ⟨Setoid.trans at_name h, synthesized⟩
 
 theorem Database.IsAlias.congr {db : Database} {a b target : Name} (h : a ≈ b) (alias : db.IsAlias a target) :
     db.IsAlias b target := by
@@ -166,15 +170,127 @@ theorem Database.HasAddress.congr {db : Database} {a b : Name} {address : Addres
       fun ⟨target, isAlias⟩ => none ⟨target, isAlias.congr (Setoid.symm h)⟩
   | alias isAlias has => exact .alias (isAlias.congr h) has
 
+/-! ## The names below a DNAME record (RFC 6672) -/
+
+open Rfc6672
+
+/-- A DNAME record is in the authoritative data of its zone: it is no NS record of a cut, and no glue. -/
+theorem dname_authoritative {zone : Zone} (wf : Zone.WellFormed zone) {dname : RR} (mem : dname ∈ zone.RRs)
+    (type : dname.TYPE = .DNAME) : Zone.IsAuthoritativeFor zone dname.NAME := by
+  rcases wf.parts dname mem with authority | ⟨ns, -, -⟩ | ⟨ns, -, address, -⟩
+  · exact authority
+  · rw [type] at ns
+    cases ns
+  · rcases address with h | h <;> rw [type] at h <;> cases h
+
+/-- The zone of a DNAME record is authoritative for the names below its owner: no cut is below it. -/
+theorem below_authoritative {zone : Zone} (wf : Zone.WellFormed zone) (nothing : NothingBelow zone.RRs) {dname : RR}
+    (mem : dname ∈ zone.RRs) (type : dname.TYPE = .DNAME) {name : Name} (below : IsBelow name dname.NAME) :
+    Zone.IsAuthoritativeFor zone name := by
+  have authority := dname_authoritative wf mem type
+  rw [Zone.isAuthoritativeFor_iff] at authority ⊢
+  refine ⟨below.1.trans authority.1, fun c cut sub => ?_⟩
+  obtain ⟨ns, ns_mem, -, at_c⟩ := cut.2.2
+  rcases IsBelow.total sub below.1 with same | under | over
+  · exact authority.2 c cut (IsSubdomain.of_equiv (Setoid.symm same))
+  · exact nothing dname mem type ns ns_mem (under.congr_left (Setoid.symm at_c))
+  · exact authority.2 c cut over.1
+
+/-- No name below the owner of a DNAME record exists in the zone. -/
+theorem below_not_exists {zone : Zone} (nothing : NothingBelow zone.RRs) {dname : RR} (mem : dname ∈ zone.RRs)
+    (type : dname.TYPE = .DNAME) {name : Name} (below : IsBelow name dname.NAME) : ¬ Zone.Exists zone name := by
+  rintro ⟨-, rr, rr_mem, sub⟩
+  exact nothing dname mem type rr rr_mem (below.of_subdomain sub)
+
+/-- The zone holds no record for a name below the owner of a DNAME record: none at the name, and none at a wildcard. -/
+theorem below_not_holds {zone : Zone} (wf : Zone.WellFormed zone) (nothing : NothingBelow zone.RRs) {dname : RR}
+    (mem : dname ∈ zone.RRs) (type : dname.TYPE = .DNAME) {name : Name} (below : IsBelow name dname.NAME) (rr : RR) :
+    ¬ Zone.Holds zone name rr := by
+  rintro ⟨rr_mem, at_name | ⟨-, encloser, closest, source⟩⟩
+  · exact nothing dname mem type rr rr_mem (below.congr_left (Setoid.symm at_name))
+  · have present : Zone.Exists zone dname.NAME :=
+      ⟨(dname_authoritative wf mem type).1, dname, mem, IsSubdomain.refl _⟩
+    have above : IsSubdomain encloser dname.NAME := closest.2.2 dname.NAME below.1 present
+    have longer : rr.NAME.labels.length = encloser.labels.length + 1 := by
+      simpa [Rfc4343.foldName] using congrArg List.length source
+    refine nothing dname mem type rr rr_mem ⟨?_, fun eq => ?_⟩
+    · unfold IsSubdomain at above ⊢
+      rw [source]
+      exact above.trans (List.suffix_cons _ _)
+    · have := length_eq_of_equiv eq
+      have := above.length_le
+      omega
+
+/-- A record that is synthesized for a name: a CNAME record, from a DNAME record of the zone above the name. -/
+theorem Zone.Synthesizes.spec {zone : Zone} {name : Name} {rr : RR} (h : Zone.Synthesizes zone name rr) :
+    rr.NAME ≈ name ∧ ∃ dname ∈ zone.RRs, ∃ target, redirected rr.NAME dname = some target ∧
+      rr.RDATA = .CNAME target ∧ rr.CLASS = dname.CLASS ∧ dname.TYPE = .DNAME ∧ IsBelow name dname.NAME := by
+  obtain ⟨at_name, dname, mem, synthesized⟩ := h
+  obtain ⟨target, redirected, eq⟩ := synthesized_eq_some synthesized
+  obtain ⟨type, below, -⟩ := redirected_eq_some redirected
+  exact ⟨at_name, dname, mem, target, redirected, by rw [eq]; rfl, by rw [eq]; rfl, type, below.congr_left at_name⟩
+
+/-- A record that a zone gives and that is no CNAME record is one that the zone holds. -/
+theorem Zone.Gives.holds {zone : Zone} {name : Name} {rr : RR} (gives : Zone.Gives zone name rr)
+    (type : rr.TYPE ≠ .CNAME) : Zone.Holds zone name rr := by
+  rcases gives with holds | synthesizes
+  · exact holds
+  · obtain ⟨-, -, -, target, -, data, -⟩ := synthesizes.spec
+    exact absurd (by simp [RR.TYPE, data, RDATA.TYPE]) type
+
+/-- A record that a zone gives is of the class of the zone's records. -/
+theorem Zone.Gives.class {zone : Zone} {name : Name} {rr : RR} (gives : Zone.Gives zone name rr) {c : DNS.CLASS}
+    (all : ∀ rr ∈ zone.RRs, rr.CLASS = c) : rr.CLASS = c := by
+  rcases gives with holds | synthesizes
+  · exact all rr holds.1
+  · obtain ⟨-, dname, mem, -, -, -, cls, -⟩ := synthesizes.spec
+    exact cls.trans (all dname mem)
+
+/-- The zone gives a CNAME record for each name that a DNAME record of the zone redirects. -/
+theorem gives_of_redirected {zone : Zone} {dname : RR} (mem : dname ∈ zone.RRs) {name target : Name}
+    (h : redirected name dname = some target) :
+    Zone.Gives zone name (synthesize dname name target) ∧
+      (synthesize dname name target).RDATA = .CNAME target :=
+  ⟨.inr ⟨Setoid.refl _, dname, mem, by simp [synthesized, synthesize, h]⟩, rfl⟩
+
+/-- A name that a DNAME record of the database redirects is an alias for the name of the substitution. -/
+theorem Database.WellFormed.isAlias_of_redirected {db : Database} (wf : db.WellFormed) {zone : Zone}
+    (zone_mem : zone ∈ db.zones) {dname : RR} (mem : dname ∈ zone.RRs) {name target : Name}
+    (h : redirected name dname = some target) : db.IsAlias name target := by
+  obtain ⟨type, below, -⟩ := redirected_eq_some h
+  have authority := below_authoritative (wf.zone _ zone_mem) (wf.below _ zone_mem) mem type below
+  exact ⟨zone, _, wf.isAuthority zone_mem authority, (gives_of_redirected mem h).1, (gives_of_redirected mem h).2⟩
+
+/--
+A name below the owner of a DNAME record that the record does not redirect, because the name would be too long:
+its zone gives nothing for it.
+-/
+theorem gives_nothing_of_tooLong {zone : Zone} (wf : Zone.WellFormed zone) (nothing : NothingBelow zone.RRs)
+    (single : DNAMEIsSingle zone.RRs) {dname : RR} (mem : dname ∈ zone.RRs) (type : dname.TYPE = .DNAME)
+    {name : Name} (below : IsBelow name dname.NAME) (tooLong : redirected name dname = none) (rr : RR) :
+    ¬ Zone.Gives zone name rr := by
+  rintro (holds | synthesizes)
+  · exact below_not_holds wf nothing mem type below rr holds
+  · obtain ⟨at_name, other, other_mem, target, redirected, -, -, type', below'⟩ := synthesizes.spec
+    have same : other = dname := by
+      rcases IsBelow.total below'.1 below.1 with eq | under | over
+      · exact single other other_mem dname mem type' type eq
+      · exact absurd under (nothing dname mem type other other_mem)
+      · exact absurd over (nothing other other_mem type' dname mem)
+    subst same
+    obtain ⟨_, again, -⟩ := redirected_congr at_name redirected
+    rw [tooLong] at again
+    cases again
+
 /-! ## The addresses of a name, from its authoritative zone -/
 
 theorem Zone.IsClosestEncloser.unique {zone : Zone} {name a b : Name} (ha : Zone.IsClosestEncloser zone name a)
     (hb : Zone.IsClosestEncloser zone name b) : a ≈ b :=
   IsSubdomain.antisymm (ha.2.2 b hb.1 hb.2.1) (hb.2.2 a ha.1 ha.2.1)
 
-/-- The records that a zone gives for a name are all at one name: the name itself, or its source of synthesis. -/
-theorem Zone.Gives.same_owner {zone : Zone} {name : Name} {a b : RR} (sub : IsSubdomain name zone.origin)
-    (ha : Zone.Gives zone name a) (hb : Zone.Gives zone name b) : a.NAME ≈ b.NAME := by
+/-- The records that a zone holds for a name are all at one name: the name itself, or its source of synthesis. -/
+theorem Zone.Holds.same_owner {zone : Zone} {name : Name} {a b : RR} (sub : IsSubdomain name zone.origin)
+    (ha : Zone.Holds zone name a) (hb : Zone.Holds zone name b) : a.NAME ≈ b.NAME := by
   obtain ⟨mem_a, at_a | ⟨missing_a, encloser_a, closest_a, source_a⟩⟩ := ha <;>
     obtain ⟨mem_b, at_b | ⟨missing_b, encloser_b, closest_b, source_b⟩⟩ := hb
   · exact Setoid.trans at_a (Setoid.symm at_b)
@@ -182,10 +298,10 @@ theorem Zone.Gives.same_owner {zone : Zone} {name : Name} {a b : RR} (sub : IsSu
   · exact absurd ⟨sub, b, mem_b, IsSubdomain.of_equiv at_b⟩ missing_a
   · rw [equiv_iff, source_a, source_b, equiv_iff.1 (Zone.IsClosestEncloser.unique closest_a closest_b)]
 
-/-- A CNAME record that a zone gives for a name is the only record that it gives for the name. -/
-theorem Zone.Gives.cname_alone {zone : Zone} {name : Name} {a b : RR} (alone : CNAMEIsAlone zone.RRs)
-    (sub : IsSubdomain name zone.origin) (ha : Zone.Gives zone name a) (type : a.TYPE = .CNAME)
-    (hb : Zone.Gives zone name b) : b = a := by
+/-- A CNAME record that a zone holds for a name is the only record that it holds for the name. -/
+theorem Zone.Holds.cname_alone {zone : Zone} {name : Name} {a b : RR} (alone : CNAMEIsAlone zone.RRs)
+    (sub : IsSubdomain name zone.origin) (ha : Zone.Holds zone name a) (type : a.TYPE = .CNAME)
+    (hb : Zone.Holds zone name b) : b = a := by
   have mem : b ∈ zone.RRs.filter (·.NAME ≈ a.NAME) := by
     simp only [List.mem_filter, decide_eq_true_eq]
     exact ⟨hb.1, hb.same_owner sub ha⟩
@@ -195,16 +311,41 @@ theorem Zone.Gives.cname_alone {zone : Zone} {name : Name} {a b : RR} (alone : C
 theorem type_of_rdata_cname {rr : RR} {target : Name} (h : rr.RDATA = .CNAME target) : rr.TYPE = .CNAME := by
   simp [RR.TYPE, h, RDATA.TYPE]
 
-/-- A name is an alias for at most one name. -/
+/--
+A name is an alias for one name. The case of its letters is not determined where a DNAME record redirects the name:
+the canonical name keeps the case in which the name is written.
+-/
 theorem Database.WellFormed.alias_unique {db : Database} (wf : db.WellFormed) {name a b : Name}
-    (ha : db.IsAlias name a) (hb : db.IsAlias name b) : a = b := by
+    (ha : db.IsAlias name a) (hb : db.IsAlias name b) : a ≈ b := by
   obtain ⟨zone, rr, authority, gives, data⟩ := ha
   obtain ⟨zone', rr', authority', gives', data'⟩ := hb
   obtain rfl := wf.authority_unique authority authority'
-  obtain rfl := gives.cname_alone (wf.cname _ authority.1.mem) authority.2.1 (type_of_rdata_cname data) gives'
-  rw [data] at data'
-  cases data'
-  rfl
+  have zone_mem := authority.1.mem
+  rcases gives with holds | synthesizes <;> rcases gives' with holds' | synthesizes'
+  · obtain rfl := holds.cname_alone (wf.cname _ zone_mem) authority.2.1 (type_of_rdata_cname data) holds'
+    rw [data] at data'
+    cases data'
+    exact Setoid.refl _
+  · obtain ⟨-, dname, mem, -, -, -, -, type, below⟩ := synthesizes'.spec
+    exact absurd holds (below_not_holds (wf.zone _ zone_mem) (wf.below _ zone_mem) mem type below rr)
+  · obtain ⟨-, dname, mem, -, -, -, -, type, below⟩ := synthesizes.spec
+    exact absurd holds' (below_not_holds (wf.zone _ zone_mem) (wf.below _ zone_mem) mem type below rr')
+  · obtain ⟨at_name, dname, mem, target, redirected, cname, -, type, below⟩ := synthesizes.spec
+    obtain ⟨at_name', dname', mem', target', redirected', cname', -, type', below'⟩ := synthesizes'.spec
+    have same : dname = dname' := by
+      rcases IsBelow.total below.1 below'.1 with eq | under | over
+      · exact wf.dname _ zone_mem dname mem dname' mem' type type' eq
+      · exact absurd under (wf.below _ zone_mem dname' mem' type' dname mem)
+      · exact absurd over (wf.below _ zone_mem dname mem type dname' mem')
+    subst same
+    rw [data] at cname
+    cases cname
+    rw [data'] at cname'
+    cases cname'
+    obtain ⟨other, again, eq⟩ := redirected_congr (Setoid.trans at_name (Setoid.symm at_name')) redirected
+    rw [redirected'] at again
+    cases again
+    exact eq
 
 /-- An alias has the addresses of its canonical name. -/
 theorem Database.WellFormed.hasAddress_of_alias {db : Database} (wf : db.WellFormed) {name target : Name}
@@ -214,9 +355,7 @@ theorem Database.WellFormed.hasAddress_of_alias {db : Database} (wf : db.WellFor
   · intro has
     cases has with
     | address _ _ _ none => exact absurd ⟨target, isAlias⟩ none
-    | alias isAlias' has =>
-      obtain rfl := wf.alias_unique isAlias isAlias'
-      exact has
+    | alias isAlias' has => exact has.congr (wf.alias_unique isAlias' isAlias)
   · exact .alias isAlias
 
 /--

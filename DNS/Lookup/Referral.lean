@@ -236,12 +236,12 @@ theorem analyze_algorithm {db : Database} (wf : db.WellFormed) {zones : List Zon
   have good := analyze_honest wf held type SNAME count n
   have eq : NameServer.algorithm zones (query SNAME STYPE n) =
       respond (query SNAME STYPE n)
-        (search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME)
-        ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Additional ++
-          ((search zones STYPE .IN ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME).Answer.filterMap
+        (search zones STYPE .IN (aliasLimit zones) SNAME)
+        ((search zones STYPE .IN (aliasLimit zones) SNAME).Additional ++
+          ((search zones STYPE .IN (aliasLimit zones) SNAME).Answer.filterMap
             NSDNAME?).flatMap (addresses zones .IN)) := rfl
   rw [eq] at good ⊢
-  rcases search_cases zones STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) SNAME with
+  rcases search_cases zones STYPE (aliasLimit zones) SNAME with
     ⟨nearest, found⟩ | ⟨zone, cut, nearest, is_cut, below, found⟩ | ⟨zone, nearest, authoritative⟩
   · rw [found]
     have nothing : ∀ extra, analyze SNAME STYPE count (query SNAME STYPE n)
