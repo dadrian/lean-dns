@@ -76,9 +76,13 @@ private theorem run_bounded (SBELT : List Address) (send : Address → Message �
       · split
         · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
         · split
-          · simp only; omega
+          · split
+            · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
+            · simp only; omega
           · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
-          · refine Nat.le_trans (ih_request _ _ _) ?_; simp only; omega
+          · split
+            · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
+            · refine Nat.le_trans (ih_request _ _ _) ?_; simp only; omega
           · refine Nat.le_trans (ih_ask _ _ _ _) ?_; simp only; omega
 
 /--

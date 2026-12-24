@@ -1,5 +1,6 @@
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc4592
+import DNS.RFC.Rfc9156
 
 /-!
 # RFC 1034: the algorithms of the name server (4.3.2) and of the resolver (5.3.3)
@@ -9,8 +10,9 @@ This file is part of the module of RFC 1034, and its clauses are in the same tab
 the definitions of that document.
 
 The name server gives no recursive service and has no cache. The resolver starts from an empty cache, and no time
-passes during a request. Its work on a request is limited by a counter, as RFC 1035, 7.1, requires. Where the text leaves something open, or the top-level statement in `DNS/Host.lean` needs
-more than the text says, the clause table records the departure.
+passes during a request. Its work on a request is limited by a counter, as RFC 1035, 7.1, requires. Its queries ask
+for no more of a name than the name server needs (RFC 9156). Where the text leaves something open, or the top-level
+statement in `DNS/Host.lean` needs more than the text says, the clause table records the departure.
 -/
 namespace DNS.RFC.Rfc1034
 open Rfc4592
@@ -217,6 +219,11 @@ structure SLIST where
   -/
   count : Int
   entries : List SLIST.Entry
+  /--
+  The number of queries for a part of SNAME that the name servers of this zone answered without a referral: each
+  adds a label to the name that the next query asks for (RFC 9156, 3, step 4).
+  -/
+  added : Nat := 0
 
 /-- 5.3.2: the state of a request in progress, beside SNAME, STYPE and SLIST. -/
 structure State where
@@ -397,6 +404,10 @@ def request (SBELT : List Address) (send : Address → Message → Option Messag
 
 /--
 5.3.3: the algorithm from step 3, with the servers of SLIST. `counter` limits the work, as in `request`.
+
+The query of step 3 has the question of RFC 9156: a part of SNAME with the type A, until the name servers of the
+zone of SLIST have answered for the whole of SNAME, and then SNAME with STYPE. Steps 4a and 4c return and cache
+only what the response to that last query has.
 -/
 def ask (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs)
     (choice : Choice) :
@@ -442,22 +453,30 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
           { found with ranOut := next.ranOut || found.ranOut, cut := next.cut }
     -- 3. Send a query to an address that has not been tried.
     | some (.address address) =>
-      let query := query SNAME STYPE (ids state.choices)
+      -- The query asks for no more of SNAME than a server of this zone needs for a referral, and for a type that
+      -- does not depend on STYPE, until the servers have answered for the whole of SNAME (RFC 9156, 2).
+      let asking := Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added
+      let query := query asking.1 asking.2 (ids state.choices)
       -- A query that got no response from the address is not sent to it again (RFC 9520, 3.1).
-      let asked := state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE
+      let asked := state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ asking.1 ∧ entry.2.2 = asking.2
       -- A response that does not match the query is as no response (RFC 5452, 9.1).
       let received := (send address query).filter fun response =>
         ¬ (response.Header.ID ≠ query.Header.ID ∨ response.Header.QR = false ∨ response.Question ≠ query.Question)
       match if asked then none else received with
       -- 3. No response: go on with the other addresses, and remember the address for this query.
       | none =>
-        ask SBELT send ids choice counter SNAME STYPE rest { next with silent := (address, SNAME, STYPE) :: next.silent }
+        ask SBELT send ids choice counter SNAME STYPE rest
+          { next with silent := (address, asking.1, asking.2) :: next.silent }
       -- 4. Analyze the response.
       | some response =>
-        match analyze SNAME STYPE SLIST.count query response with
+        match analyze asking.1 asking.2 SLIST.count query response with
         -- 4a. Cache the data and return it to the client. The cache changes, so the failures are forgotten.
         | .answer result answers =>
-          (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers, failed := [] })
+          -- The servers of this zone have answered for a part of SNAME, and not with a referral: they are asked
+          -- for one label more (RFC 9156, 3, steps 6c, 6d and 4). Nothing of such a response is returned or cached.
+          if asking ≠ (SNAME, STYPE) then
+            ask SBELT send ids choice counter SNAME STYPE { SLIST with added := SLIST.added + 1 } next
+          else (result, { next with CACHE.answers := CACHE.add next.CACHE.answers answers, failed := [] })
         -- 4b. Cache the delegation information, and go to step 2.
         | .delegation rrs =>
           let state := { next with CACHE.delegations := CACHE.add next.CACHE.delegations rrs, failed := [] }
@@ -466,7 +485,11 @@ def ask (SBELT : List Address) (send : Address → Message → Option Message) (
         -- 4c. Cache the CNAME, change SNAME to the canonical name and go to step 1. Nothing is cached for the
         -- canonical name (RFC 2181, 5.4.1), so step 1 finds at most CNAME records for it, and step 2 asks.
         | .alias target answers =>
-          request SBELT send ids choice counter target STYPE
+          -- An alias at a part of SNAME is not followed: the servers are asked for one label more (RFC 9156, 3,
+          -- step 6c).
+          if asking ≠ (SNAME, STYPE) then
+            ask SBELT send ids choice counter SNAME STYPE { SLIST with added := SLIST.added + 1 } next
+          else request SBELT send ids choice counter target STYPE
             { next with CACHE.answers := CACHE.add next.CACHE.answers answers, failed := [] }
         -- 4d. Delete the address from SLIST and go back to step 3.
         | .bizarre => ask SBELT send ids choice counter SNAME STYPE rest next

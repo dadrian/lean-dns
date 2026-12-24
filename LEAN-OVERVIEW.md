@@ -8,7 +8,7 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 605 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 637 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -35,7 +35,9 @@ gives wrong data.
 
 - `lookup` is the resolver's algorithm (RFC 1034, 5.3.3) run for the A records and for the AAAA records, against
   name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). The resolver counts its work down
-  from `limit` and fails at zero (RFC 1035, 7.1), so `lookup` always ends and can be run.
+  from `limit` and fails at zero (RFC 1035, 7.1), so `lookup` always ends and can be run. It minimises the names of
+  its queries (RFC 9156): a name server is asked for one label more than the zone that it was found for, with the
+  type A, and for the whole name with the original type only after it has answered for every part.
 - `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
   algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
   names that it covers (RFC 4592).
@@ -71,16 +73,16 @@ DNS/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
       Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181,
-                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767, Rfc9471 and Rfc9520
+                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767, Rfc9156, Rfc9471 and Rfc9520
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
-                      (Examples.lean in Rfc4592, Rfc4697 and Rfc9471 is the same for those texts, and in
-                      Rfc9520 it is an example of ours)
+                      (Examples.lean in Rfc4592, Rfc4697, Rfc9156 and Rfc9471 is the same for those texts, and
+                      in Rfc9520 it is an example of ours)
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
                       clauses of other RFCs that amend it or that it amends
     Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3425.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean,
-    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc8020.lean, Rfc8767.lean, Rfc9471.lean, Rfc9499.lean, Rfc9520.lean,
-    Rfc9619.lean, each with its folder
+    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc8020.lean, Rfc8767.lean, Rfc9156.lean, Rfc9471.lean, Rfc9499.lean,
+    Rfc9520.lean, Rfc9619.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
   Audit.lean          lists the declarations, and which of them rest on sorry
@@ -160,7 +162,8 @@ These lines do not fail the check: they say what is true of the model and what i
 on them would be a reason not to write them down. A link to a clause that does not exist fails.
 
 What the check cannot see is an amendment that is in neither table, when the later RFC has another link to the same
-RFC or does not name it at its head. Nor can it tell whether a theorem says what its clause says. Both need a reader.
+RFC or does not name it at its head. RFC 9156 is such a one: its head says that it updates nothing, and it changes
+what step 3 of the resolver sends. Nor can it tell whether a theorem says what its clause says. Both need a reader.
 
 ## RFCs that are left out
 

@@ -65,12 +65,14 @@ theorem alias_cached (SBELT : List Address) (send : Address → Message → Opti
 /--
 5.2.2: the same when a response shows the alias (step 4c). The resolver caches the CNAME records and goes to step
 1 with the canonical name, and what the request for that name returns is returned for SNAME. `received` is the
-response that step 3 takes from the address that it chooses.
+response that step 3 takes from the address that it chooses, and `whole` says that the query has the original
+question: an alias at a part of SNAME, in the response to a query for that part alone (RFC 9156), is not followed.
 -/
 theorem alias_received (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {address : Address}
     {response : Message} {target : Name} {answers : List RR}
     (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.address address))
+    (whole : Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added = (SNAME, STYPE))
     (received : (if (state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE) = true
       then none
       else (send address (query SNAME STYPE (ids state.choices))).filter fun response =>
@@ -83,19 +85,22 @@ theorem alias_received (SBELT : List Address) (send : Address → Message → Op
         { state with choices := state.choices + 1, CACHE.answers := CACHE.add state.CACHE.answers answers,
                      failed := [] } := by
   rw [ask.eq_2]
-  simp only [chosen]
+  simp only [chosen, whole]
   rw [received]
-  simp only [isAlias]
+  simp only [isAlias, ite_whole]
 
 /--
 5.2.2: a name error from an authoritative server is the result of the request (step 4a), and so is every other
 answer. With `alias_cached` and `alias_received`, an alias to a name that does not exist gives the client the name
-error. That the name server sends a name error for such an alias is `Rfc6604.rcode_finalCycle`.
+error. That the name server sends a name error for such an alias is `Rfc6604.rcode_finalCycle`. `whole` says that
+the query has the original question: a name error for a part of SNAME, in the response to a query for that part
+alone (RFC 9156), is not the result.
 -/
 theorem answer_received (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {address : Address}
     {response : Message} {result : Result} {answers : List RR}
     (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.address address))
+    (whole : Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added = (SNAME, STYPE))
     (received : (if (state.silent.any fun entry => entry.1 = address ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE) = true
       then none
       else (send address (query SNAME STYPE (ids state.choices))).filter fun response =>
@@ -105,9 +110,9 @@ theorem answer_received (SBELT : List Address) (send : Address → Message → O
       .answer result answers) :
     (ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state).1 = result := by
   rw [ask.eq_2]
-  simp only [chosen]
+  simp only [chosen, whole]
   rw [received]
-  simp only [isAnswer]
+  simp only [isAnswer, ite_whole]
 
 /--
 5.2.2: step 4 takes an authoritative name error, in a response with no CNAME record for SNAME, as the answer that

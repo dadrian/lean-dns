@@ -270,6 +270,17 @@ theorem request_noName {db : Database} {net : Network} (wf : db.WellFormed)
         split
         · exact ih_ask _ _ _ _ type (by exact ok) absent rrs
         · next response sent =>
+          rcases question_cases SNAME STYPE SLIST.count.toNat SLIST.added with whole | ⟨child, longer, ne, -, -⟩
+          case inr =>
+            -- A query for a part of SNAME (RFC 9156): nothing of the response is returned or cached.
+            rw [longer]
+            dsimp only
+            generalize analyze _ _ SLIST.count _ response = analysis
+            cases analysis <;> simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte] <;>
+              exact ih_ask _ _ _ _ type (by exact ok) absent rrs
+          rw [whole] at sent ⊢
+          dsimp only at sent ⊢
+          simp only [ite_whole]
           have h := analyze_send wf only type SNAME SLIST.count (ids state.choices) (of_asked sent)
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩

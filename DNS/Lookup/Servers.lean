@@ -87,7 +87,7 @@ def Cond (net : Network) (db : Database) (level : Nat) (answers : List RR) : Pro
 
 /--
 SLIST is good for a request for a name, at a level: its match count is that of a zone of the database at or above
-the name, or less, and it has an address at which a name server works for that zone, or the name of a name server
+the name, or it is that of SBELT and the zone is the root, and it has an address at which a name server works for that zone, or the name of a name server
 that works for it at an address which the resolver is sure to learn, the zones on the way to that name being
 within a lower level. The names of name servers in it are all names of name servers of the zones.
 -/
@@ -95,6 +95,7 @@ def Good (net : Network) (db : Database) (level : Nat) (SNAME : Name) (SLIST : S
   -1 ≤ SLIST.count ∧ SLIST.count ≤ SNAME.labels.length ∧
     (∀ host, .server host ∈ SLIST.entries → db.IsServer host) ∧
     ∃ zone ∈ db.zones, IsSubdomain SNAME zone.origin ∧ SLIST.count ≤ zone.origin.labels.length ∧
+      zone.origin.labels.length ≤ SLIST.count.toNat ∧
       ((∃ a, .address a ∈ SLIST.entries ∧ net.Works a zone) ∨
         ∃ host a n, n < level ∧ .server host ∈ SLIST.entries ∧ db.Offers host a ∧ net.Works a zone ∧
           net.WayWithin db n host)
@@ -111,7 +112,8 @@ theorem bestServers_good {db : Database} {net : Network} (wf : db.WellFormed) {t
   · rw [eq] at servers ⊢
     obtain ⟨zone, zone_mem, top⟩ := wf.root
     refine ⟨Int.le_refl _, by dsimp only; omega, servers, zone, zone_mem,
-      (IsSubdomain.root SNAME).congr_right (Setoid.symm top), by dsimp only; omega, .inl ?_⟩
+      (IsSubdomain.root SNAME).congr_right (Setoid.symm top), by dsimp only; omega,
+      by have := length_eq_of_equiv top; simp only [Name.root, List.length_nil] at this; omega, .inl ?_⟩
     cases way zone (.root zone_mem top) with
     | root _ _ in_belt works => exact ⟨_, List.mem_map.2 ⟨_, in_belt, rfl⟩, works⟩
     | delegated _ _ is_cut => exact absurd top (Zone.IsCut.not_root is_cut)
@@ -125,7 +127,8 @@ theorem bestServers_good {db : Database} {net : Network} (wf : db.WellFormed) {t
     have sub : IsSubdomain SNAME zone.origin := below.congr_right (Setoid.symm origin')
     have := below.length_le
     have := length_eq_of_equiv origin'
-    refine ⟨by dsimp only; omega, by dsimp only; omega, servers, zone, zone_mem, sub, by dsimp only; omega, ?_⟩
+    refine ⟨by dsimp only; omega, by dsimp only; omega, servers, zone, zone_mem, sub, by dsimp only; omega,
+      by dsimp only; omega, ?_⟩
     cases way zone (wf.reaches zone_mem sub) with
     | root _ top => exact absurd top (Zone.IsCut.not_root (parent_cut.congr (Setoid.symm origin)))
     | @delegated n parent' _ ns host a parent_at _ is_cut ns_in ns_at rdata offers works glueless =>
@@ -170,6 +173,13 @@ theorem bestServers_good {db : Database} {net : Network} (wf : db.WellFormed) {t
         exact none b (mem_known_addresses.2 ⟨x, .inr x_mem, x_at, x_address⟩)
 
 /-! ## The match count and the size of the SLIST that step 2 gives -/
+
+/-- The SLIST that step 2 gives is for a zone whose name servers have not answered a query yet. -/
+theorem bestServers_added (SBELT : List Address) (cache : CACHE) (SNAME : Name) :
+    (bestServers SBELT cache SNAME).added = 0 := by
+  unfold bestServers
+  dsimp only
+  split <;> rfl
 
 /-- Step 2 gives name servers that are at least as close to the name as a cut for which the cache has NS records. -/
 theorem bestServers_count {SBELT : List Address} {cache : CACHE} {SNAME cut : Name}

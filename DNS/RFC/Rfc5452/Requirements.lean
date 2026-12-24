@@ -47,14 +47,15 @@ private theorem run_discard (SBELT : List Address) (send : Address → Message �
     · rfl
     · rfl
     · rename_i address _
-      cases sent : send address (query SNAME STYPE (ids state.choices)) with
+      generalize Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added = asking
+      cases sent : send address (query asking.1 asking.2 (ids state.choices)) with
       | none => simp [discardMismatches, sent]
       | some response =>
-        by_cases h : Matches (query SNAME STYPE (ids state.choices)) response
-        · have : discardMismatches send address (query SNAME STYPE (ids state.choices)) = some response := by
+        by_cases h : Matches (query asking.1 asking.2 (ids state.choices)) response
+        · have : discardMismatches send address (query asking.1 asking.2 (ids state.choices)) = some response := by
             simp [discardMismatches, sent, Option.filter, h]
           simp only [this]
-        · have : discardMismatches send address (query SNAME STYPE (ids state.choices)) = none := by
+        · have : discardMismatches send address (query asking.1 asking.2 (ids state.choices)) = none := by
             simp [discardMismatches, sent, Option.filter, h]
           simp only [this, Option.filter, mismatch_check h, not_true_eq_false, decide_false, Bool.false_eq_true,
             ↓reduceIte]
