@@ -44,7 +44,7 @@ theorem aliasLoop_fails (SBELT : List Address) (send : Address → Message → O
   | succ counter ih =>
     obtain ⟨target, target_in, found⟩ := aliases SNAME inLoop
     rw [request.eq_2]
-    simp only [noData SNAME inLoop, found, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
+    simp only [noData SNAME inLoop, found, Option.some_or, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
     exact ih target target_in
 
 /--
@@ -60,7 +60,7 @@ theorem alias_cached (SBELT : List Address) (send : Address → Message → Opti
     request SBELT send ids choice (counter + 1) SNAME STYPE state =
       request SBELT send ids choice counter target STYPE state := by
   rw [request.eq_2]
-  simp only [noData, cached, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
+  simp only [noData, cached, Option.some_or, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
 
 /--
 5.2.2: the same when a response shows the alias (step 4c). The resolver caches the CNAME records and goes to step
@@ -115,18 +115,21 @@ theorem answer_received (SBELT : List Address) (send : Address → Message → O
   simp only [isAnswer, ite_whole]
 
 /--
-5.2.2: step 4 takes an authoritative name error, in a response with no CNAME record for SNAME, as the answer that
-the name does not exist.
+5.2.2: step 4 takes an authoritative name error, in a response with no CNAME record for SNAME and no DNAME record
+above it (RFC 6672, 3.4.1), as the answer that the name does not exist.
 -/
 theorem analyze_nameError (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Message)
     (same : ¬ (response.Header.ID ≠ query.Header.ID ∨ response.Header.QR = false ∨
       response.Question ≠ query.Question))
     (whole : response.Header.TC = false) (authoritative : response.Header.AA = true)
     (code : response.Header.RCODE = .NameError)
-    (noAlias : ((response.Answer.filter (·.CLASS = .IN)).filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME? = none) :
+    (noAlias : ((response.Answer.filter (·.CLASS = .IN)).filter fun rr => rr.NAME ≈ SNAME).findSome? CNAME? = none)
+    (noDNAME : ((response.Answer.filter (·.CLASS = .IN)).filter fun rr =>
+      rr.TYPE = .DNAME ∧ Rfc6672.IsBelow SNAME rr.NAME) = []) :
     analyze SNAME STYPE count query response = .answer .nameError [] := by
   unfold analyze
-  simp only [same, whole, authoritative, code, noAlias, ↓reduceIte, Bool.false_eq_true]
+  simp only [same, whole, authoritative, code, noAlias, noDNAME, List.findSome?_nil, Option.or_none, ↓reduceIte,
+    Bool.false_eq_true]
 
 /--
 5.2.2: an alias to a name that does not exist gives the client a name error, and so does a name that does not

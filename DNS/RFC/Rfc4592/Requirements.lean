@@ -23,7 +23,8 @@ changed to QNAME, changes QNAME to the canonical name and goes back to step 1: t
 what steps 2 to 4 find for the canonical name, with one alias less to follow, or the beginning of that, up to where
 a loop of aliases comes back to QNAME (RFC 2181, 5.5).
 
-`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c. `source` says
+`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c. `plain` says
+that the last label matched has no DNAME record, which step 3c would take first (RFC 6672, 3.2). `source` says
 that a CNAME record is at the source of synthesis. The record that is copied is one of those: a zone should have only
 one (RFC 1034, 3.6.2).
 -/
@@ -32,23 +33,24 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
     (nearest : nearestZone zones query.Question.QCLASS query.Question.QNAME = some zone)
     (authority : Zone.IsAuthoritativeFor zone query.Question.QNAME)
     (missing : ¬ Zone.Exists zone query.Question.QNAME)
+    (plain : redirection zone query.Question.QNAME = none)
     (source : ∃ rr ∈ zone.RRs, Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.TYPE = .CNAME) :
     ∃ rr ∈ zone.RRs, ∃ target aliases rest,
       Zone.IsSourceOfSynthesis zone query.Question.QNAME rr.NAME ∧ rr.RDATA = .CNAME target ∧
       rest <+: (search zones query.Question.QTYPE query.Question.QCLASS aliases target).Answer ∧
       (algorithm zones query).Answer = { rr with NAME := query.Question.QNAME } :: rest ∧
-      aliases + 1 = (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) := by
+      aliases + 1 = aliasLimit zones := by
   obtain ⟨rr0, mem0, source0, type0⟩ := source
   have answer : (algorithm zones query).Answer = (search zones query.Question.QTYPE query.Question.QCLASS
-      ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) query.Question.QNAME).Answer := by
+      (aliasLimit zones) query.Question.QNAME).Answer := by
     unfold algorithm
     simp [opcode]
   rw [answer]
   have zone_mem : zone ∈ zones := (nearestZone_eq_some nearest).1
-  have pos : 0 < (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) :=
-    List.countP_pos_iff.2 ⟨rr0, List.mem_flatMap.2 ⟨zone, zone_mem, mem0⟩, by simpa using type0⟩
-  obtain ⟨n, count_eq⟩ : ∃ n, (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) = n + 1 :=
-    ⟨(zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) - 1, by omega⟩
+  have pos : 0 < aliasLimit zones :=
+    List.countP_pos_iff.2 ⟨rr0, List.mem_flatMap.2 ⟨zone, zone_mem, mem0⟩, by simp [type0]⟩
+  obtain ⟨n, count_eq⟩ : ∃ n, aliasLimit zones = n + 1 :=
+    ⟨aliasLimit zones - 1, by omega⟩
   have no_cut : ((ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name) = none := by
     cases h : (ancestors query.Question.QNAME).reverse.find? fun name => Zone.IsCut zone name with
     | none => rfl
@@ -79,7 +81,7 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
     rfl
   have source := (sourceOfSynthesis_eq_some source_eq rr.NAME).2 rr_mem.2
   rw [count_eq, search]
-  simp only [nearest, no_cut, missing, ↓reduceIte, source_eq, Option.bind_some, any, type, found, target_eq]
+  simp only [nearest, no_cut, plain, missing, ↓reduceIte, source_eq, Option.bind_some, any, type, found, target_eq]
   split
   · exact ⟨rr, rr_mem.1, target, n, _, source, cname, List.takeWhile_prefix _, rfl, rfl⟩
   · exact ⟨rr, rr_mem.1, target, n, _, source, cname, List.prefix_refl _, rfl, rfl⟩
@@ -89,12 +91,14 @@ theorem wildcard_cname {zones : List Zone} (query : Message) (opcode : query.Hea
 that does not exist in the zone, whose source of synthesis exists and owns no record, the name server answers with
 the RCODE zero and an empty answer section, and not with a name error.
 
-`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c.
+`zone` is the zone of step 2, and it is authoritative for QNAME, so that the matching ends in part c. `plain` says
+that the last label matched has no DNAME record, which step 3c would take first (RFC 6672, 3.2).
 -/
 theorem emptyNonTerminal_noData {zones : List Zone} (query : Message) (opcode : query.Header.OPCODE = .QUERY)
     {zone : Zone} (nearest : nearestZone zones query.Question.QCLASS query.Question.QNAME = some zone)
     (authority : Zone.IsAuthoritativeFor zone query.Question.QNAME)
-    (missing : ¬ Zone.Exists zone query.Question.QNAME) {source : Name}
+    (missing : ¬ Zone.Exists zone query.Question.QNAME)
+    (plain : redirection zone query.Question.QNAME = none) {source : Name}
     (is_source : Zone.IsSourceOfSynthesis zone query.Question.QNAME source) (present : Zone.Exists zone source)
     (empty : ∀ rr ∈ zone.RRs, ¬ rr.NAME ≈ source) :
     (algorithm zones query).Header.RCODE = .NoError ∧ (algorithm zones query).Answer = [] := by
@@ -118,8 +122,8 @@ theorem emptyNonTerminal_noData {zones : List Zone} (query : Message) (opcode : 
       simpa using fun eq => empty rr mem (eq.trans at_s.symm)
   unfold algorithm
   simp only [opcode, ne_eq, not_true_eq_false, ↓reduceIte]
-  cases (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) <;>
+  cases aliasLimit zones <;>
     (rw [search]
-     simp [nearest, no_cut, missing, source_eq, ex, no_data])
+     simp [nearest, no_cut, plain, missing, source_eq, ex, no_data])
 
 end DNS.RFC.Rfc4592

@@ -24,6 +24,8 @@ import DNS.RFC.Rfc4697.Examples
 import DNS.RFC.Rfc5452
 import DNS.RFC.Rfc5452.Requirements
 import DNS.RFC.Rfc6604
+import DNS.RFC.Rfc6672
+import DNS.RFC.Rfc6672.Examples
 import DNS.RFC.Rfc8020
 import DNS.RFC.Rfc8767
 import DNS.RFC.Rfc8767.Requirements
@@ -45,6 +47,7 @@ import DNS.Lookup.NameServer
 import DNS.Lookup.Response
 import DNS.RFC.Rfc4592.Requirements
 import DNS.RFC.Rfc6604.Requirements
+import DNS.RFC.Rfc6672.Requirements
 import DNS.Lookup.Safety
 import DNS.Lookup.Levels
 import DNS.Lookup.Referral

@@ -108,6 +108,9 @@ theorem alias_elim {name target : Name} (h : db.IsAlias name target) :
     target = wwwA ∧ Zone.IsAuthoritativeFor aZone name ∧ (starA ≈ name ∨ ¬ Zone.Exists aZone name) := by
   obtain ⟨zone, rr, authority, gives, data⟩ := h
   have only : ∀ zone ∈ db.zones, ∀ rr ∈ zone.RRs, rr.TYPE = .CNAME → zone = aZone ∧ rr = wildRR := by decide
+  have plain : ∀ zone ∈ db.zones, ∀ rr ∈ zone.RRs, Rfc6672.DNAME? rr = none := by decide
+  have gives : Zone.Holds zone name rr := gives.resolve_right fun ⟨_, dname, mem, synthesized⟩ => by
+    simp [Rfc6672.synthesized, Rfc6672.redirected, plain zone (reaches_mem authority.1) dname mem] at synthesized
   obtain ⟨rfl, rfl⟩ := only zone (reaches_mem authority.1) rr gives.1 (type_of_cname data)
   refine ⟨?_, authority.2, gives.2.imp id (·.1)⟩
   simp only [wildRR] at data
@@ -123,14 +126,14 @@ theorem not_alias {name : Name} (wild : ¬ starA ≈ name)
   · exact other.elim missing (· authority)
 
 theorem nsA_address : db.HasAddress nsA (.IPv4 3) :=
-  .address (zone := aZone) (rr := glueRR) ⟨reaches_a (by decide), by decide⟩ ⟨by decide, .inl (by decide)⟩ rfl
+  .address (zone := aZone) (rr := glueRR) ⟨reaches_a (by decide), by decide⟩ (.inl ⟨by decide, .inl (by decide)⟩) rfl
     (not_alias (by decide) (.inl (by decide)))
 
 /-- The wildcard gives `x.a`, which does not exist, the address of `www.a`. -/
 theorem xA_address : db.HasAddress xA (.IPv4 5) := by
   refine .alias (target := wwwA) ⟨aZone, wildRR, ⟨reaches_a (by decide), by decide⟩,
-    ⟨by decide, .inr ⟨by decide, a, ⟨by decide, by decide, ?_⟩, by decide⟩⟩, rfl⟩
-    (.address (zone := aZone) (rr := wwwRR) ⟨reaches_a (by decide), by decide⟩ ⟨by decide, .inl (by decide)⟩ rfl
+    .inl ⟨by decide, .inr ⟨by decide, a, ⟨by decide, by decide, ?_⟩, by decide⟩⟩, rfl⟩
+    (.address (zone := aZone) (rr := wwwRR) ⟨reaches_a (by decide), by decide⟩ (.inl ⟨by decide, .inl (by decide)⟩) rfl
       (not_alias (by decide) (.inl (by decide))))
   intro other above present
   have above : Rfc4343.foldName other <:+ Rfc4343.foldLabel (label 0x78) :: Rfc4343.foldName a := above
@@ -169,6 +172,12 @@ theorem wellFormed : db.WellFormed where
     · exact zone_a
   cname := by
     unfold CNAMEIsAlone
+    decide
+  below := by
+    unfold Rfc6672.NothingBelow
+    decide
+  dname := by
+    unfold Rfc6672.DNAMEIsSingle
     decide
   server := by
     intro zone mem ns ns_mem host data

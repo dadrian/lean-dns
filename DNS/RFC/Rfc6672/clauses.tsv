@@ -1,0 +1,48 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+1.1	guidance		
+2	guidance		
+2.1	defined	DNAME? TYPE TYPE.value RDATA	The type DNAME, with the code 39, and the constructor DNAME of RDATA, in every class. The octets of the target are in RFC 1035, 3.3: rdataOctets, with those of the other types.		Rfc1035:3.2.2
+2.2	defined	IsBelow substitute redirected	The substitution is defined for a name below the owner, and has no result for another name ("no match") or when the result would be too long. Whether the owner itself is answered with the record, at [0] in the table, is step 3a of the name server: a query for the type DNAME at the owner gets the record as the data of the node. The RCODE YXDOMAIN is in RCODE, with the value 6 of RFC 2136, 2.2. The loops of DNAME records and the caution on the resources for a query are with the algorithms: NameServer.aliasLimit and the counter of the resolver, of RFC 1034, 4.3.2 and 5.3.3.		Rfc1035:4.1.1
+2.2	required	tooLong_yxdomain	The DNAME record is in the answer as the text says. Signatures are outside the scope.
+2.2	proved	Examples.substitutions Examples.noMatch Examples.tooLong	The table of the text, and the example of a target of 250 octets, with a zone that is ours.
+2.2	defined	Examples.long Examples.longZone	A zone for the example of a name that gets too long, which is ours.
+2.3	elsewhere		IsBelow, of 2.2: the owner is not below itself, so it is not redirected, and the name server answers for it from the node (Examples.owner). That a DNAME record is with NS records only at the top of a zone is not assumed of a zone: at a cut, step 3b of the name server refers the query before it looks for a DNAME record (RFC 1034, 4.3.2).
+2.4	defined	NothingBelow DNAMEIsSingle	Stated of the records of a zone. Database.WellFormed, in DNS/Host.lean, requires both of every zone. That no CNAME record is at the owner of a DNAME record is CNAMEIsAlone, of RFC 1034, 3.6.2. A server that refuses to load a zone, and occluded names, are not modelled: the name server takes the zones as they are. That no zone is below the owner of a DNAME record in the zone above it is not required.
+2.5	elsewhere		RFC 1035, 3.3: rdataOctets writes the target without compression, as it writes every name. IsRDATA reads a target that is compressed as well. Downcasing for DNSSEC is outside the scope.
+3	guidance		
+3.1	defined	synthesize synthesized	The CNAME record has the class of the DNAME record, which the text leaves unsaid. A cache that decrements the TTL is not modelled: time is not.
+3.1	proved	synthesize_spec	
+3.1	required	dname_synthesized cname_synthesized	Said of the first round of the name server, for the QNAME of the query, when the matching ends in part c at a DNAME record. The DNAME record that matches the QTYPE at its owner is in the answer as the data of the node (step 3a), and is not there for another QTYPE. That a resolver can handle a synthesized CNAME record with a TTL of zero or of the DNAME record holds of the resolver of RFC 1034, 5.3.3, because it does not use that record when the DNAME record is in the response: see dname_received, of 3.4.1.
+3.1	defined	Examples.dname Examples.record Examples.zone Examples.response	An example, which is ours: the DNAME record of the introduction, in a zone with the names under its target.
+3.1	proved	Examples.redirects Examples.owner	
+3.2	elsewhere		RFC 1034, 4.3.2: NameServer.search has the revised step 3c, with NameServer.redirection for the DNAME record at the last label matched. The departures of that algorithm are in its row. Those of the revision: the last label matched is the closest encloser of RFC 4592, 3.3.1, and the search for the DNAME record does not go above it, since nothing exists below the owner of a DNAME record (2.4). The CNAME record is synthesized before the name server goes on, and stays in the answer when the rest is cut. The name server follows at most as many records as its zones hold CNAME and DNAME records (NameServer.aliasLimit), so a long chain through one DNAME record ends early with a CNAME record, and the resolver asks again. The answer also ends before a record at a name that it has been at, or before the same DNAME record again. A query for the type CNAME at a name below a DNAME record is answered with the DNAME record and the synthesized CNAME record, and goes no further. The name error and the SOA record of a name that a DNAME record led to are as for one that a CNAME record led to. Steps 4 and 5 have no cache and no recursive service.		Rfc1034:4.3.2
+3.3	guidance		A wildcard that owns a DNAME record is not ruled out. The name server expands it as it does other data (RFC 4592, 3.3.3): the DNAME record gets the QNAME as its owner and is no instruction for the QNAME itself.		Rfc4592:4.4
+3.4	omitted		Recursive caching name servers are outside the scope: the name server gives no recursive service and has no cache. The cache of the resolver holds the DNAME records of authoritative answers and no CNAME record synthesized from them (3.4.1), and data from before a change are not modelled, since nothing changes during a request. Validation by DNSSEC is outside the scope.
+3.4.1	elsewhere		RFC 1034, 5.3.3: Resolver.request and Resolver.analyze have the revised steps 1 and 4d, with Resolver.cachedRedirection for the DNAME record in the cache. The departures of that algorithm are in its row. Those of the revision: step 4d is taken before 4c, so when the response has a DNAME record above SNAME the resolver makes the substitution itself and does not use the CNAME record at SNAME, which the server synthesized and which nothing signs. It caches the DNAME records above SNAME and not that CNAME record. Only a DNAME record of an authoritative answer is used, as for 4a and 4c. The error for a name that would get too long, which the text leaves to the implementation, is the name error: Result has no other, and nothing is cached for it. A DNAME record in the response to a query for a part of SNAME (RFC 9156, 3, step 6b) is not used: the resolver asks for one label more, and takes the record from the response to the whole name. No DNSSEC validation.		Rfc1034:5.3.3
+3.4.1	required	dname_cached dname_received tooLong_nameError	The theorems are about one step of the resolver. That a lookup through DNAME records gives the addresses of the name at their end is part of lookup_eq_addresses, in DNS/Host.lean: an alias there is by a CNAME record of a zone or by one that 3.1 synthesizes from a DNAME record of the zone (Zone.Gives).
+3.4.1	defined	Examples.server Examples.send Examples.request	An example, which is ours: a request through the DNAME record, from an empty cache and from one that has the record.
+3.4.1	proved	Examples.lookup	
+4	elsewhere		DNS/Host.lean requires that the name in an NS record is not an alias (Database.WellFormed), and an alias there is also one by a DNAME record. MX records are outside the scope. RFC 3363, whose section 4 the text revises, is not in the repository: it is about the use of DNAME in the reverse tree.		Rfc2181:10.3
+5	guidance		
+5.1	elsewhere		DNS/Host.lean: the name in an NS record is not an alias (Database.WellFormed), so it is not below the owner of a DNAME record from which a substitution gives a name. MX, PTR and SRV records are outside the scope.
+5.2	omitted		Dynamic update is outside the scope: zones do not change.
+5.3	omitted		DNSSEC is outside the scope.
+5.3.1	omitted		DNSSEC is outside the scope.
+5.3.2	omitted		DNSSEC is outside the scope.
+5.3.3	omitted		DNSSEC is outside the scope.
+5.3.4	omitted		DNSSEC is outside the scope.
+5.3.4.1	omitted		DNSSEC is outside the scope.
+5.3.4.2	omitted		DNSSEC is outside the scope.
+5.3.4.3	omitted		DNSSEC is outside the scope. The resolver of RFC 1034, 5.3.3, does as the validator of the example: it takes the DNAME record, not the CNAME record, and asks for the name itself (3.4.1).
+6	guidance		
+6.1	guidance		
+6.2	guidance		
+6.3	guidance		
+7	guidance		
+8	guidance		
+9	guidance		
+10	guidance		
+10.1	guidance		
+10.2	guidance		
+A	guidance		

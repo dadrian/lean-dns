@@ -24,6 +24,7 @@ def rcodeValue : RCODE → BitVec 4
   | .NameError => 3
   | .NotImplemented => 4
   | .Refused => 5
+  | .YXDomain => 6
 
 /-- 4.1.1: the 16 bits of the header after ID, from QR to RCODE. The three bits of Z are zero. -/
 def flags (header : Header) : BitVec 16 :=
@@ -64,6 +65,7 @@ def IsRDATA (data : List UInt8) (start stop : Nat) {c : CLASS} : RDATA c → Pro
       HasAt data numbers
         (octets 4 SERIAL ++ octets 4 REFRESH ++ octets 4 RETRY ++ octets 4 EXPIRE ++ octets 4 MINIMUM)
   | .AAAA ADDRESS => stop = start + 16 ∧ HasAt data start (octets 16 ADDRESS)
+  | .DNAME target => Represents data start stop target.labels
 
 /--
 4.1.3: the octets from `start` up to `stop` are a resource record. Its names may be compressed, and RDLENGTH is the
@@ -112,6 +114,7 @@ private theorem isRDATA_rdataOctets {c : CLASS} (data : RDATA c) (before after :
   | AAAA => exact ⟨by simp [rdataOctets, octets_length], hasAt_append ..⟩
   | NS name => exact represents_nameOctets ..
   | CNAME name => exact represents_nameOctets ..
+  | DNAME name => exact represents_nameOctets ..
   | SOA m r a b c d e =>
     let numbers := octets 4 a ++ octets 4 b ++ octets 4 c ++ octets 4 d ++ octets 4 e
     have h₁ := represents_nameOctets m before (nameOctets r ++ numbers ++ after)
@@ -272,6 +275,7 @@ private theorem isRDATA_unique {data : List UInt8} {start stop : Nat} {c : CLASS
     obtain ⟨e, e₂⟩ := append_octets_inj e
     rw [octets_inj e, e₂, e₃, e₄, e₅, name_ext em, name_ext er]
   · rw [octets_inj (h.2.inj h'.2 (by simp [octets_length]))]
+  · rw [name_ext (Represents.unique h h').2]
 
 private theorem isRR_unique {data : List UInt8} {start stop stop' : Nat} {a b : RR} (h : IsRR data start stop a)
     (h' : IsRR data start stop' b) : stop = stop' ∧ a = b := by

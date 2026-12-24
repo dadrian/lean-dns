@@ -4,7 +4,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 3	guidance		
 4	defined	TTL ttlOfField recommendedCap highestCap	A field with the high-order bit set is positive and then capped, where RFC 2181, 8, reads zero. IsRR, of RFC 1035, 4.1.3, reads a received TTL in this way with the highest cap that a TTL allows. The recommended cap of 7 days is for the cache of a resolver. It is not applied there, since time is not modelled and nothing depends on a TTL.		Rfc1034:3.6 Rfc1035:3.2.1 Rfc1035:4.1.3 Rfc2181:8
 4	proved	le_highestCap ttlOfField_toNat ttlOfField_fieldOfTTL ttlOfField_eq ttlOfField_msb	
-4	required	otherRCODE_keepsCache	Said of Resolver.analyze: for a bizarre response, Resolver.ask, of RFC 1034, 5.3.3, goes on with the cache that it had.
+4	required	otherRCODE_keepsCache	Said of Resolver.analyze, for a response code other than NoError, NXDomain and YXDOMAIN, which is the name error of a name that a DNAME record would make too long (RFC 6672, 2.2): for a bizarre response, Resolver.ask, of RFC 1034, 5.3.3, goes on with the cache that it had.
 4	omitted		The use of data after its TTL has run out, and the TTL that a server then gives it. Time is not modelled, so no TTL runs out.
 5	omitted		Timers, for the use of stale data. Time is not modelled.
 6	elsewhere		4 for the reading of the TTL: ttlOfField_msb. The rest is advice on timers.
