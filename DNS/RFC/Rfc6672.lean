@@ -9,7 +9,7 @@ does this, and the CNAME record that a name server synthesizes from it. The reco
 
 The revised algorithms of the name server (3.2) and of the resolver (3.4.1) are transcribed with those of RFC 1034,
 4.3.2 and 5.3.3, in `DNS/RFC/Rfc1034/Algorithms.lean`. `DNS/RFC/Rfc6672/Requirements.lean` has what is proved of
-them, and `DNS/RFC/Rfc6672/Examples.lean` has the table of 2.2.
+them, and `DNS/RFC/Rfc6672/Examples.lean` has the table of 2.2 and a zone with a DNAME record.
 -/
 namespace DNS.RFC.Rfc6672
 open Rfc1034
@@ -49,6 +49,12 @@ owner is QNAME, and its TTL is that of the DNAME record.
 -/
 def synthesize (dname : RR) (QNAME target : Name) : RR :=
   { NAME := QNAME, CLASS := dname.CLASS, TTL := dname.TTL, RDATA := .CNAME target }
+
+/-- 3.1: the owner of the synthesized CNAME record is the QNAME, and its TTL is equal to that of the DNAME record. -/
+theorem synthesize_spec (dname : RR) (QNAME target : Name) :
+    (synthesize dname QNAME target).NAME = QNAME ∧ (synthesize dname QNAME target).TTL = dname.TTL ∧
+      (synthesize dname QNAME target).RDATA = .CNAME target :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- 3.1: the CNAME record that is synthesized from the record for QNAME, if it is a DNAME record that redirects it. -/
 def synthesized (dname : RR) (QNAME : Name) : Option RR := (redirected QNAME dname).map (synthesize dname QNAME)

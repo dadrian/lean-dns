@@ -42,6 +42,9 @@ written to do each of these, and the clause table of RFC 1034 records where that
 - The resolver, which asks a name server for a part of the name first (RFC 9156), keeps that name server in SLIST
   after an answer for the part, and asks for the whole name in the end. It takes a delegation from the response to
   any of these queries.
+- The name server answers for a name below the owner of a DNAME record with that record, and the resolver follows
+  it to the name that the substitution gives, from a response or from its cache (RFC 6672, 3.2 and 3.4.1). The
+  name server may stop early on a long chain of aliases, and the resolver then asks for the name that it stopped at.
 
 A loop of aliases is still ruled out (`noLoop`). The counter ends a lookup that meets one, with a failure, which
 cannot be told from a limit that is too small. Circles among the names of name servers are no longer ruled out.
