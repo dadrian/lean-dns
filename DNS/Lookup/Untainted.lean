@@ -55,11 +55,19 @@ theorem ranOut_mono (counter : Nat) :
       · split
         · exact ih_ask _ _ _ _ marked
         · next response _ =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          generalize analyze _ _ SLIST.count _ response = analysis
           cases analysis with
-          | answer result answers => exact marked
+          | answer result answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ marked
+            · exact marked
           | delegation rrs => exact ih_ask _ _ _ _ marked
-          | «alias» target answers => exact ih_request _ _ _ marked
+          | «alias» target answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ marked
+            · exact ih_request _ _ _ marked
           | bizarre => exact ih_ask _ _ _ _ marked
 
 /-- A request that ends without the mark began without it. -/
@@ -151,12 +159,25 @@ theorem untainted_step (counter : Nat) :
         · next silent =>
           exact ih_ask _ _ _ _ h
         · next response sent =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
-            at h ⊢
+          generalize analyze _ _ SLIST.count _ response = analysis at h ⊢
           cases analysis with
-          | answer result answers => rfl
+          | answer result answers =>
+            dsimp only at h ⊢
+            split at h
+            · next longer =>
+              rw [ite_pos' longer, ite_pos' longer]
+              exact ih_ask _ _ _ _ h
+            · next whole => rw [ite_neg' whole, ite_neg' whole]
           | delegation rrs => exact ih_ask _ _ _ _ h
-          | «alias» target answers => exact ih_request _ _ _ h
+          | «alias» target answers =>
+            dsimp only at h ⊢
+            split at h
+            · next longer =>
+              rw [ite_pos' longer, ite_pos' longer]
+              exact ih_ask _ _ _ _ h
+            · next whole =>
+              rw [ite_neg' whole, ite_neg' whole]
+              exact ih_request _ _ _ h
           | bizarre => exact ih_ask _ _ _ _ h
 
 /-- A request that ends without the mark does the same with any larger counter. -/

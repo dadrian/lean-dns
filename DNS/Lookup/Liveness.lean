@@ -90,16 +90,23 @@ theorem Database.length_le_depth {db : Database} {top SNAME : Name} (h : SNAME �
 /-- How many more labels the name has than the zone of SLIST. Step 4b lowers it. -/
 def slack (SNAME : Name) (count : Int) : Nat := ((SNAME.labels.length : Int) - count).toNat
 
+/--
+The queries that the name servers of the zone of SLIST can still answer without a referral: one for each label of
+the name that they have not been asked for, and one for the original question (RFC 9156, 3).
+-/
+def unasked (SNAME : Name) (count : Int) (added : Nat) : Nat := SNAME.labels.length + 1 - (count.toNat + 1 + added)
+
 /-- No SLIST that step 2 gives weighs more than this. -/
 def Network.weightBound (net : Network) (db : Database) (top : Name) : Nat :=
   (2 * db.resultBound top + 1) * net.listBound db top
 
 /-- The steps that a request can take between two delegations, and one. -/
-def Network.perCount (net : Network) (db : Database) (top : Name) : Nat := net.weightBound db top + 1
+def Network.perCount (net : Network) (db : Database) (top : Name) : Nat :=
+  net.weightBound db top + db.depth top + 2
 
 /-- The steps that a request can take between two aliases. -/
 def Network.perAlias (net : Network) (db : Database) (top : Name) : Nat :=
-  (db.depth top + 1) * net.perCount db top + net.weightBound db top + 2
+  (db.depth top + 1) * net.perCount db top + net.weightBound db top + db.depth top + 3
 
 theorem bestServers_weight {db : Database} {top : Name} {cache : CACHE} (inv : Inv db top cache) (net : Network)
     (SNAME : Name) :
@@ -189,11 +196,19 @@ theorem request_quiet (net : Network) (ids : IDs) (choice : Choice) (counter : N
             exact (of_decide_eq_true same).1 ▸ quiet entry mem
           · exact not_works_of_unanswered silent
         · next response sent =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          generalize analyze _ _ SLIST.count _ response = analysis
           cases analysis with
-          | answer result answers => exact quiet
+          | answer result answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ quiet
+            · exact quiet
           | delegation rrs => exact ih_ask _ _ _ _ quiet
-          | «alias» target answers => exact ih_request _ _ _ quiet
+          | «alias» target answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ quiet
+            · exact ih_request _ _ _ quiet
           | bizarre => exact ih_ask _ _ _ _ quiet
 
 /-! ## The zones whose name servers were all tried -/
@@ -212,6 +227,7 @@ at which a name server works for the zone and which the resolver is sure to lear
 def Whole (net : Network) (db : Database) (SNAME : Name) (SLIST : SLIST) (cut : Option Name) : Prop :=
   ∀ name, cut = some name → ∃ zone ∈ db.zones, zone.origin ≈ name ∧ ¬ zone.origin ≈ Name.root ∧
     IsSubdomain SNAME zone.origin ∧ SLIST.count ≤ zone.origin.labels.length ∧
+    zone.origin.labels.length ≤ SLIST.count.toNat ∧
     ∀ parent ∈ db.zones, ∀ ns ∈ parent.RRs, ∀ host a, Zone.IsCut parent zone.origin → ns.NAME ≈ zone.origin →
       ns.RDATA = .NS host → db.Offers host a → net.Works a zone →
       .address a ∈ SLIST.entries ∨ .server host ∈ SLIST.entries
@@ -225,8 +241,8 @@ theorem Whole.mono {net : Network} {db : Database} {SNAME : Name} {list later : 
     (servers : ∀ host a, db.Offers host a → .server host ∈ list.entries →
       .address a ∈ later.entries ∨ .server host ∈ later.entries) : Whole net db SNAME later cut := by
   intro name eq
-  obtain ⟨zone, zone_mem, origin, not_root, sub, count_zone, all⟩ := h name eq
-  refine ⟨zone, zone_mem, origin, not_root, sub, count ▸ count_zone, ?_⟩
+  obtain ⟨zone, zone_mem, origin, not_root, sub, count_zone, zone_count, all⟩ := h name eq
+  refine ⟨zone, zone_mem, origin, not_root, sub, count ▸ count_zone, count ▸ zone_count, ?_⟩
   intro parent parent_mem ns ns_mem host a is_cut ns_at rdata offers works
   rcases all parent parent_mem ns ns_mem host a is_cut ns_at rdata offers works with mem | mem
   · exact .inl (addresses a zone works mem)
@@ -236,7 +252,7 @@ theorem Whole.mono {net : Network} {db : Database} {SNAME : Name} {list later : 
 theorem Whole.dead {net : Network} {db : Database} {SNAME : Name} {SLIST : SLIST} {name : Name}
     (h : Whole net db SNAME SLIST (some name)) (empty : SLIST.entries = []) :
     ∃ zone ∈ db.zones, zone.origin ≈ name ∧ ∀ level, ¬ net.ReachableAt db level zone := by
-  obtain ⟨zone, zone_mem, origin, not_root, -, -, all⟩ := h name rfl
+  obtain ⟨zone, zone_mem, origin, not_root, -, -, -, all⟩ := h name rfl
   refine ⟨zone, zone_mem, origin, fun level reach => ?_⟩
   cases reach with
   | root _ top => exact not_root top
@@ -278,7 +294,8 @@ theorem bestServers_whole {db : Database} {net : Network} (wf : db.WellFormed) {
         have origin' : zone.origin ≈ zname := Setoid.trans origin ns0_at
         have := length_eq_of_equiv origin'
         refine ⟨zone, zone_mem, origin', fun top => Zone.IsCut.not_root (parent_cut.congr (Setoid.symm origin)) top,
-          below.congr_right (Setoid.symm origin'), by rw [best]; dsimp only; omega, ?_⟩
+          below.congr_right (Setoid.symm origin'), by rw [best]; dsimp only; omega,
+          by rw [best]; dsimp only; omega, ?_⟩
         intro parent' parent'_mem ns ns_in host a is_cut ns_at rdata offers works
         obtain rfl : parent = parent' := (wf.cut_parent parent'_mem parent_mem is_cut parent_cut origin).symm
         have ns_type := type_of_rdata_ns rdata
@@ -387,7 +404,8 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
         dsimp only at h1 s1 h2 s2 q2 d2 ⊢
         have fail_case : Dead net db (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
-                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length)
+                added := SLIST.added }
               { CACHE := state.CACHE, choices := found.choices, silent := found.silent,
                 failed := if found.ranOut then state.failed else host :: state.failed,
                 ranOut := state.ranOut || found.ranOut, dead := found.dead, cut := none }).2.dead :=
@@ -397,7 +415,8 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
             Dead net db (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
                 entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) ++
-                  ((ra ++ rb).filterMap RR.address?).map .address }
+                  ((ra ++ rb).filterMap RR.address?).map .address
+                added := SLIST.added }
               { found with ranOut := state.ranOut || found.ranOut, cut := state.cut }).2.dead := by
           intro notA notAAAA ra rb ra_data rb_data
           have found_address : ∀ a, db.HasAddress host a → a ∈ (ra ++ rb).filterMap RR.address? := by
@@ -436,20 +455,21 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
           | exact ok_case nofun nofun _ _ (fun _ h => by cases h <;> rfl) (fun _ h => by cases h <;> rfl)
       · next address at_index =>
         have rest_case : (∀ zone, IsSubdomain SNAME zone.origin → SLIST.count ≤ zone.origin.labels.length →
-              ¬ net.Works address zone) → ∀ silent, Quiet net silent →
+              zone.origin.labels.length ≤ SLIST.count.toNat → ¬ net.Works address zone) → ∀ silent, Quiet net silent →
             Dead net db (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
-                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length)
+                added := SLIST.added }
               { state with choices := state.choices + 1, silent := silent }).2.dead := by
           intro not_works silent quiet'
           refine ih_ask _ _ _ _ type spelled inv (rest_servers _) quiet' dead ?_
           intro name eq
-          obtain ⟨zone, zone_mem, origin, not_root, sub, count_zone, all⟩ := whole name eq
-          refine ⟨zone, zone_mem, origin, not_root, sub, count_zone, ?_⟩
+          obtain ⟨zone, zone_mem, origin, not_root, sub, count_zone, zone_count, all⟩ := whole name eq
+          refine ⟨zone, zone_mem, origin, not_root, sub, count_zone, zone_count, ?_⟩
           intro parent parent_mem ns ns_mem other a is_cut ns_at rdata offers works
           rcases all parent parent_mem ns ns_mem other a is_cut ns_at rdata offers works with mem | mem
           · exact .inl (mem_eraseIdx_of_ne at_index mem
-              fun eq => by cases eq; exact not_works zone sub count_zone works)
+              fun eq => by cases eq; exact not_works zone sub count_zone zone_count works)
           · exact .inr (mem_eraseIdx_of_ne at_index mem nofun)
         split
         · next silent =>
@@ -459,8 +479,43 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
               obtain ⟨entry, mem, same⟩ := List.any_eq_true.1 asked
               exact (of_decide_eq_true same).1 ▸ quiet entry mem
             · exact not_works_of_unanswered silent
-          exact rest_case (fun zone _ _ => unanswered zone) _ (List.forall_mem_cons.2 ⟨unanswered, quiet⟩)
+          exact rest_case (fun zone _ _ _ => unanswered zone) _ (List.forall_mem_cons.2 ⟨unanswered, quiet⟩)
         · next response sent =>
+          rcases question_cases SNAME STYPE SLIST.count.toNat SLIST.added with
+            whole_name | ⟨child, longer, ne, below, labels⟩
+          case inr =>
+            -- A query for a part of SNAME (RFC 9156).
+            rw [longer] at sent ⊢
+            dsimp only at sent ⊢
+            obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
+            · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
+              have full := analyze_algorithm wf held (.inl rfl) child SLIST.count (ids state.choices)
+              generalize analyze child .A SLIST.count (query child .A (ids state.choices))
+                (NameServer.algorithm zones (query child .A (ids state.choices))) = analysis at full ⊢
+              cases analysis with
+              | answer result answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact ih_ask _ _ _ _ type spelled inv servers quiet dead whole
+              | delegation rrs =>
+                have inv' := inv.delegation wf held full
+                exact ih_ask _ _ _ _ type spelled inv' (inv'.servers net.SBELT SNAME) quiet dead
+                  (bestServers_whole wf inv' SNAME)
+              | «alias» target answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact ih_ask _ _ _ _ type spelled inv servers quiet dead whole
+              | bizarre =>
+                refine rest_case (fun zone sub count_zone zone_count works => ?_) _ quiet
+                obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works
+                rw [running] at running'
+                cases running'
+                exact full zone zone_held (child_below below labels sub zone_count) count_zone
+            · rw [analyze_failure]
+              refine rest_case (fun zone _ _ _ works => ?_) _ quiet
+              rw [works.2] at fault
+              cases fault
+          rw [whole_name] at sent ⊢
+          dsimp only at sent ⊢
+          simp only [ite_whole]
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
@@ -485,13 +540,13 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
               exact ih_request target STYPE _ type
                 (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' quiet dead
             | bizarre =>
-              refine rest_case (fun zone sub count_zone works => ?_) _ quiet
+              refine rest_case (fun zone sub count_zone _ works => ?_) _ quiet
               obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works
               rw [running] at running'
               cases running'
               exact full zone zone_held sub count_zone
           · rw [analyze_failure]
-            refine rest_case (fun zone _ _ works => ?_) _ quiet
+            refine rest_case (fun zone _ _ _ works => ?_) _ quiet
             rw [works.2] at fault
             cases fault
 
@@ -541,11 +596,19 @@ theorem dead_mono (net : Network) (ids : IDs) (choice : Choice) (counter : Nat) 
         split
         · exact ih_ask _ _ _ _ zone mem
         · next response sent =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          generalize analyze _ _ SLIST.count _ response = analysis
           cases analysis with
-          | answer result answers => exact mem
+          | answer result answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ zone mem
+            · exact mem
           | delegation rrs => exact ih_ask _ _ _ _ zone mem
-          | «alias» target answers => exact ih_request _ _ _ zone mem
+          | «alias» target answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ zone mem
+            · exact ih_request _ _ _ zone mem
           | bizarre => exact ih_ask _ _ _ _ zone mem
 
 /-! ## A request does not fail -/
@@ -718,11 +781,19 @@ theorem request_honest {db : Database} {net : Network} (wf : db.WellFormed)
             exact (of_decide_eq_true same).1 ▸ quiet entry mem
           · exact not_works_of_unanswered silent
         · next response sent =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          generalize analyze _ _ SLIST.count _ response = analysis
           cases analysis with
-          | answer result answers => exact Honest.nil rfl
+          | answer result answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ quiet honest
+            · exact Honest.nil rfl
           | delegation rrs => exact ih_ask _ _ _ _ quiet (Honest.nil rfl)
-          | «alias» target answers => exact ih_request _ _ _ quiet (Honest.nil rfl)
+          | «alias» target answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ quiet honest
+            · exact ih_request _ _ _ quiet (Honest.nil rfl)
           | bizarre => exact ih_ask _ _ _ _ quiet honest
 
 /--
@@ -745,11 +816,11 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
       Cond net db level state.CACHE.answers → AliasDepth db SNAME depth →
       Good net db level SNAME SLIST →
       before + depth * net.perAlias db top + slack SNAME SLIST.count * net.perCount db top +
-        weight (db.resultBound top) SLIST.entries + 1 ≤ counter →
+        weight (db.resultBound top) SLIST.entries + unasked SNAME SLIST.count SLIST.added + 1 ≤ counter →
       (ask net.SBELT net.send ids choice counter SNAME STYPE SLIST state).1 ≠ .failure) := by
   have perAlias_eq : net.perAlias db top =
-      (db.depth top + 1) * net.perCount db top + net.weightBound db top + 2 := rfl
-  have perCount_eq : net.perCount db top = net.weightBound db top + 1 := rfl
+      (db.depth top + 1) * net.perCount db top + net.weightBound db top + db.depth top + 3 := rfl
+  have perCount_eq : net.perCount db top = net.weightBound db top + db.depth top + 2 := rfl
   generalize net.perAlias db top = P at perAlias_eq ⊢
   generalize net.perCount db top = Q at perAlias_eq perCount_eq ⊢
   have succ_mul : ∀ n, (n + 1) * P = n * P + P := fun n => Nat.succ_mul n P
@@ -792,13 +863,18 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
           have := bestServers_weight inv net SNAME
           have := good.1
           have := Database.length_le_depth spelled
+          have := bestServers_added net.SBELT state.CACHE SNAME
+          have : unasked SNAME (bestServers net.SBELT state.CACHE SNAME).count
+              (bestServers net.SBELT state.CACHE SNAME).added ≤ db.depth top + 1 := by
+            unfold unasked
+            omega
           have : slack SNAME (bestServers net.SBELT state.CACHE SNAME).count ≤ db.depth top + 1 := by
             unfold slack
             omega
           have := Nat.mul_le_mul_right Q this
           omega
     · intro SNAME STYPE SLIST state depth type named spelled inv quiet dead honest cond has_depth good enough
-      obtain ⟨count_lo, count_hi, servers, zone, zone_mem, sub, count_zone, good⟩ := good
+      obtain ⟨count_lo, count_hi, servers, zone, zone_mem, sub, count_zone, zone_count, good⟩ := good
       have rest_servers : ∀ index host, .server host ∈ SLIST.entries.eraseIdx index → db.IsServer host :=
         fun index host mem => servers host (List.mem_of_mem_eraseIdx mem)
       rw [ask.eq_2]
@@ -820,11 +896,12 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             Honest net db top level { CACHE := state.CACHE, choices, silent, failed, ranOut, dead, cut } →
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
-                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length)
+                added := SLIST.added }
               { CACHE := state.CACHE, choices, silent, failed, ranOut, dead, cut }).1 ≠ .failure := by
           intro not_needed choices silent failed ranOut dead' cut quiet' dead'' honest'
           refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' dead'' honest' cond has_depth
-            ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, ?_⟩ ?_
+            ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, zone_count, ?_⟩ ?_
           · rcases good with ⟨a, mem, works⟩ | ⟨host', a, n, lt, mem, offers, works, way_host⟩
             · exact .inl ⟨a, mem_eraseIdx_of_ne at_index mem nofun, works⟩
             · refine .inr ⟨host', a, n, lt, mem_eraseIdx_of_ne at_index mem fun eq => ?_, offers, works, way_host⟩
@@ -893,7 +970,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
         have fail_case : (A = .failure ∨ AAAA = .failure) →
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
-                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length)
+                added := SLIST.added }
               { CACHE := state.CACHE, choices := found.choices, silent := found.silent,
                 failed := if found.ranOut then state.failed else host :: state.failed,
                 ranOut := state.ranOut || found.ranOut, dead := found.dead, cut := none }).1 ≠ .failure := by
@@ -916,7 +994,8 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
                 entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) ++
-                  ((ra ++ rb).filterMap RR.address?).map .address }
+                  ((ra ++ rb).filterMap RR.address?).map .address
+                added := SLIST.added }
               { found with ranOut := state.ranOut || found.ranOut, cut := state.cut }).1 ≠ .failure := by
           intro notA notAAAA ra rb ra_data ra_none rb_data rb_none
           have complete := complete_of_pair s1.1 s2.1 notA notAAAA h2.2.1
@@ -965,7 +1044,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
               | failure => exact absurd rfl notAAAA
           refine ih_ask SNAME STYPE _ { found with ranOut := state.ranOut || found.ranOut, cut := state.cut }
             depth type named spelled h2.1 q2 d2 hon2 cond' has_depth
-            ⟨count_lo, count_hi, ?_, zone, zone_mem, sub, count_zone, ?_⟩ ?_
+            ⟨count_lo, count_hi, ?_, zone, zone_mem, sub, count_zone, zone_count, ?_⟩ ?_
           · intro other mem
             rcases List.mem_append.1 mem with mem | mem
             · exact rest_servers _ other mem
@@ -995,12 +1074,13 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
         have rest_case : ¬ net.Works address zone → ∀ silent, Quiet net silent →
             (ask net.SBELT net.send ids choice counter SNAME STYPE
               { count := SLIST.count
-                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
+                entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length)
+                added := SLIST.added }
               { CACHE := state.CACHE, choices := state.choices + 1, silent := silent, failed := state.failed,
                 ranOut := state.ranOut, dead := state.dead, cut := state.cut }).1 ≠ .failure := by
           intro not_works silent quiet'
           refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet' dead honest cond has_depth
-            ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, ?_⟩ ?_
+            ⟨count_lo, count_hi, rest_servers _, zone, zone_mem, sub, count_zone, zone_count, ?_⟩ ?_
           · rcases good with ⟨a, mem, works⟩ | ⟨host', a, n, lt, mem, rest⟩
             · exact .inl ⟨a, mem_eraseIdx_of_ne at_index mem (fun eq => by cases eq; exact not_works works), works⟩
             · exact .inr ⟨host', a, n, lt, mem_eraseIdx_of_ne at_index mem nofun, rest⟩
@@ -1017,6 +1097,92 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             · exact not_works_of_unanswered silent
           exact rest_case (unanswered zone) _ (List.forall_mem_cons.2 ⟨unanswered, quiet⟩)
         · next response sent =>
+          have delegation_case : ∀ (zones : List Zone) (rrs : List RR) (child : Name),
+              (∀ z ∈ zones, z ∈ db.zones) → IsSubdomain SNAME child → DelegationOK zones child SLIST.count rrs →
+              (ask net.SBELT net.send ids choice counter SNAME STYPE
+                (bestServers net.SBELT
+                  { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs } SNAME)
+                { CACHE := { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs },
+                  choices := state.choices + 1, silent := state.silent, failed := [], ranOut := state.ranOut,
+                  dead := state.dead,
+                  cut := wholeZone
+                    { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs }
+                    SNAME }).1 ≠ .failure := by
+            intro zones rrs child held above full
+            have inv' := inv.delegation wf held full
+            obtain ⟨z, z_mem, cut, is_cut, below, closer, members⟩ := full
+            have below : IsSubdomain SNAME cut := above.trans below
+            obtain ⟨ns, ns_mem, ns_type, ns_at⟩ := is_cut.2.2
+            have deeper := bestServers_count (SBELT := net.SBELT)
+              (cache := { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs })
+              ⟨ns, mem_known.2 ⟨.inr (mem_add.2 (.inr ((members ns).2 (.inl ⟨ns_mem, ns_type, ns_at⟩)))),
+                ((wf.zone _ (held z z_mem)).CLASS ns ns_mem).trans (wf.internet _ (held z z_mem))⟩,
+                ns_type, ns_at⟩ below
+            have good' := bestServers_good wf inv' cond (ways SNAME named)
+            refine ih_ask SNAME STYPE _ _ depth type named spelled inv' quiet dead (Honest.nil rfl) cond has_depth good' ?_
+            have := good'.2.1
+            have := bestServers_weight inv' net SNAME
+            have lower : slack SNAME (bestServers net.SBELT
+                { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs }
+                SNAME).count + 1 ≤ slack SNAME SLIST.count := by
+              unfold slack
+              omega
+            have := Nat.mul_le_mul_right Q lower
+            rw [Nat.add_mul, Nat.one_mul] at this
+            have := Database.length_le_depth spelled
+            have := bestServers_added net.SBELT
+              { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs } SNAME
+            have : unasked SNAME (bestServers net.SBELT
+                { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs } SNAME).count
+                (bestServers net.SBELT
+                  { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs }
+                  SNAME).added ≤ db.depth top + 1 := by
+              unfold unasked
+              omega
+            omega
+          rcases question_cases SNAME STYPE SLIST.count.toNat SLIST.added with
+            whole_name | ⟨child, longer, ne, above, labels⟩
+          case inr =>
+            -- A query for a part of SNAME (RFC 9156): a name server that works for the zone answers it or gives
+            -- a closer delegation, and after an answer the name servers of the zone are asked for one label more.
+            have longer_case : (ask net.SBELT net.send ids choice counter SNAME STYPE
+                { count := SLIST.count, entries := SLIST.entries, added := SLIST.added + 1 }
+                { CACHE := state.CACHE, choices := state.choices + 1, silent := state.silent, failed := state.failed,
+                  ranOut := state.ranOut, dead := state.dead, cut := state.cut }).1 ≠ .failure := by
+              refine ih_ask SNAME STYPE _ _ depth type named spelled inv quiet dead honest cond has_depth
+                ⟨count_lo, count_hi, servers, zone, zone_mem, sub, count_zone, zone_count, good⟩ ?_
+              have := above.length_le
+              unfold unasked at enough ⊢
+              dsimp only
+              omega
+            rw [longer] at sent ⊢
+            dsimp only at sent ⊢
+            obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
+            · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
+              have full := analyze_algorithm wf held (.inl rfl) child SLIST.count (ids state.choices)
+              generalize analyze child .A SLIST.count (query child .A (ids state.choices))
+                (NameServer.algorithm zones (query child .A (ids state.choices))) = analysis at full ⊢
+              cases analysis with
+              | answer result answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact longer_case
+              | delegation rrs => exact delegation_case zones rrs child held above full
+              | «alias» target answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact longer_case
+              | bizarre =>
+                refine rest_case (fun works => ?_) _ quiet
+                obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works
+                rw [running] at running'
+                cases running'
+                exact full zone zone_held (child_below above labels sub zone_count) count_zone
+            · rw [analyze_failure]
+              refine rest_case (fun works => ?_) _ quiet
+              rw [works.2] at fault
+              cases fault
+          rw [whole_name] at sent ⊢
+          dsimp only at sent ⊢
+          simp only [ite_whole]
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
@@ -1027,27 +1193,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
               (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))) = analysis at full ⊢
             cases analysis with
             | answer result answers => exact (analyze_answer eq).1
-            | delegation rrs =>
-              have inv' := inv.delegation wf held full
-              obtain ⟨z, z_mem, cut, is_cut, below, closer, members⟩ := full
-              obtain ⟨ns, ns_mem, ns_type, ns_at⟩ := is_cut.2.2
-              have deeper := bestServers_count (SBELT := net.SBELT)
-                (cache := { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs })
-                ⟨ns, mem_known.2 ⟨.inr (mem_add.2 (.inr ((members ns).2 (.inl ⟨ns_mem, ns_type, ns_at⟩)))),
-                  ((wf.zone _ (held z z_mem)).CLASS ns ns_mem).trans (wf.internet _ (held z z_mem))⟩,
-                  ns_type, ns_at⟩ below
-              have good' := bestServers_good wf inv' cond (ways SNAME named)
-              refine ih_ask SNAME STYPE _ _ depth type named spelled inv' quiet dead (Honest.nil rfl) cond has_depth good' ?_
-              have := good'.2.1
-              have := bestServers_weight inv' net SNAME
-              have lower : slack SNAME (bestServers net.SBELT
-                  { answers := state.CACHE.answers, delegations := CACHE.add state.CACHE.delegations rrs }
-                  SNAME).count + 1 ≤ slack SNAME SLIST.count := by
-                unfold slack
-                omega
-              have := Nat.mul_le_mul_right Q lower
-              rw [Nat.add_mul, Nat.one_mul] at this
-              omega
+            | delegation rrs => exact delegation_case zones rrs SNAME held (IsSubdomain.refl SNAME) full
             | «alias» target answers =>
               obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
               have inside : ∀ x ∈ answers,

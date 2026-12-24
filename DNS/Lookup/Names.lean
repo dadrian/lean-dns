@@ -122,6 +122,46 @@ theorem ancestors_split {name a : Name} {before after : List Name} (eq : ancesto
   exact ⟨fun x mem => isSubdomain_of_labels (cross x mem a (by simp)),
     fun x mem => isSubdomain_of_labels ((List.pairwise_cons.1 tail).1 x mem)⟩
 
+/-! ## The question of a query (RFC 9156) -/
+
+/-- CHILD is a domain that the name is in, and has the labels that were asked for. -/
+theorem child_spec {QNAME child : Name} {ANCESTOR added : Nat}
+    (h : Rfc9156.CHILD QNAME ANCESTOR added = some child) :
+    IsSubdomain QNAME child ∧ child.labels.length = ANCESTOR + 1 + added := by
+  have mem : child ∈ ancestors QNAME := List.mem_reverse.1 (List.mem_of_getElem? h)
+  obtain ⟨labels, le⟩ := Rfc9156.CHILD_labels h
+  refine ⟨isSubdomain_of_mem_ancestors mem, ?_⟩
+  rw [labels, List.length_drop]
+  omega
+
+/--
+The question of a query is the original one, or it asks for the type A at a domain that the name is in, which has
+more labels than the zone of the name servers.
+-/
+theorem question_cases (QNAME : Name) (QTYPE : TYPE) (ANCESTOR added : Nat) :
+    Rfc9156.question QNAME QTYPE ANCESTOR added = (QNAME, QTYPE) ∨
+    ∃ child, Rfc9156.question QNAME QTYPE ANCESTOR added = (child, .A) ∧ (child, TYPE.A) ≠ (QNAME, QTYPE) ∧
+      IsSubdomain QNAME child ∧ child.labels.length = ANCESTOR + 1 + added := by
+  unfold Rfc9156.question
+  split
+  · next child found =>
+    by_cases whole : (child, Rfc9156.selected) = (QNAME, QTYPE)
+    · exact .inl whole
+    · exact .inr ⟨child, rfl, whole, child_spec found⟩
+  · exact .inl rfl
+
+/-- A zone at or above the name, with no more labels than the zone of the name servers, is at or above CHILD. -/
+theorem child_below {QNAME child origin : Name} {ANCESTOR added : Nat} (below : IsSubdomain QNAME child)
+    (labels : child.labels.length = ANCESTOR + 1 + added) (sub : IsSubdomain QNAME origin)
+    (le : origin.labels.length ≤ ANCESTOR) : IsSubdomain child origin := by
+  rcases IsSubdomain.total below sub with h | h
+  · exact h
+  · have := h.length_le
+    omega
+
+/-- The resolver goes on as RFC 1034, 5.3.3, has it when the question is the original one. -/
+theorem ite_whole {α : Sort _} (x : Name × TYPE) (a b : α) : (if x ≠ x then a else b) = b := by simp
+
 end DNS.RFC.Rfc1034
 
 namespace DNS

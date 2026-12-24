@@ -102,10 +102,11 @@ is `Half` in the cache is within a level below `m`. Two zones with a cut at the 
 The induction (`Liveness.lean`). `request_live`, by induction on the counter for `request` and `ask` together, at
 a level `m`, given a limit that is enough at the lower levels: the request does not fail if the counter has that
 limit and a measure of the request's own work. The measure counts the aliases left, the labels that the name has
-more than the zone of SLIST, and the weight of SLIST, in which a name server without an address counts for more
-than the addresses that two requests can return. So each step lowers it: an address is tried and dropped, a name
+more than the zone of SLIST, the weight of SLIST, in which a name server without an address counts for more
+than the addresses that two requests can return, and the labels of the name that the name servers of SLIST have
+not been asked for (RFC 9156). So each step lowers it: an address is tried and dropped, a name
 server is replaced by its addresses or dropped, a delegation is closer to the name, an alias is one step along the
-chain. `sure_exists` then gives a limit for every level, and the limit does not depend on the choices.
+chain, an answer for a part of the name adds a label to the next query. `sure_exists` then gives a limit for every level, and the limit does not depend on the choices.
 
 - The good entry of SLIST is never lost. An address at which a name server works for the zone gets an answer, an
   alias or a closer delegation. For a name server without an address whose requests must succeed, they do, by the
@@ -182,6 +183,18 @@ The top-level statement follows with the level of all the zones, for the two req
   and `request_dead` keeps `Dead` through a run. A name server that is dropped because the request for its
   addresses failed ends the knowledge, since that failure may depend on the cache. `Honest` takes `Dead` of the
   state as a premise, and `dead_mono` shows that a run forgets no zone.
+
+- The resolver minimises the names of its queries (RFC 9156). Step 3 sends the question of `Rfc9156.question`: the
+  last labels of the name, one more than the zone of SLIST has and one more for each answer that the name servers
+  of that zone gave without a referral (`SLIST.added`), with the type A, and the original question after that.
+  Nothing of the response to a query for a part of the name is returned or cached, so safety, the invariant on the
+  cache and the name error need only a case that changes nothing (`question_cases` in `DNS/Lookup/Names.lean`).
+  For liveness, `analyze_algorithm` was already stated for any name: a name server that works for the zone of
+  SLIST answers a query for a part of the name, or gives a closer delegation, which is one for the name too. That
+  the part is in the zone needs the zone that `Good` and `Whole` speak of to have no more labels than the match
+  count (`child_below`), which `bestServers_good` and `bestServers_whole` now give. The measure has a term more,
+  `unasked`, and the limit that is enough is larger by the labels of the names. The statement and the hypotheses
+  did not change.
 
 ## A weaker hypothesis since the proof
 

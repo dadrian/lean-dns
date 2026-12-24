@@ -22,8 +22,18 @@ private theorem run_congr {SBELT : List Address} {send send' : Address → Messa
   | zero => simp [request, ask]
   | succ counter ih =>
     intro STYPE notNS
-    have sent address SNAME n : send address (query SNAME STYPE n) = send' address (query SNAME STYPE n) :=
-      same _ _ notNS
+    -- The query asks for the type STYPE or, for a part of SNAME, for the type A (RFC 9156, 2.1).
+    have sent address SNAME n labels added :
+        send address (query (Rfc9156.question SNAME STYPE labels added).1
+          (Rfc9156.question SNAME STYPE labels added).2 n) =
+        send' address (query (Rfc9156.question SNAME STYPE labels added).1
+          (Rfc9156.question SNAME STYPE labels added).2 n) := by
+      refine same _ _ ?_
+      show (Rfc9156.question SNAME STYPE labels added).2 ≠ .NS
+      unfold Rfc9156.question
+      split
+      · nofun
+      · exact notNS
     have A := (ih .A (by decide)).1
     have AAAA := (ih .AAAA (by decide)).1
     simp only [request, ask, (ih STYPE notNS).1, (ih STYPE notNS).2, A, AAAA, sent, implies_true, and_self]

@@ -414,6 +414,32 @@ theorem request_keeps {db : Database} {net : Network} (wf : db.WellFormed)
         split
         · exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
         · next response sent =>
+          rcases question_cases SNAME STYPE SLIST.count.toNat SLIST.added with whole | ⟨child, longer, ne, -, -⟩
+          case inr =>
+            -- A query for a part of SNAME (RFC 9156): only a delegation is cached.
+            rw [longer] at sent ⊢
+            dsimp only at sent ⊢
+            obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases (of_asked sent)
+            · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
+              have full := analyze_algorithm wf held (.inl rfl) child SLIST.count (ids state.choices)
+              generalize analyze child .A SLIST.count (query child .A (ids state.choices))
+                (NameServer.algorithm zones (query child .A (ids state.choices))) = analysis at full ⊢
+              cases analysis with
+              | answer result answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact ih_ask _ _ _ _ type spelled inv servers
+              | delegation rrs =>
+                have inv' := inv.delegation wf held full
+                exact ih_ask _ _ _ _ type spelled inv' (inv'.servers net.SBELT SNAME)
+              | «alias» target answers =>
+                simp only [ne, ne_eq, not_false_eq_true, ↓reduceIte]
+                exact ih_ask _ _ _ _ type spelled inv servers
+              | bizarre => exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
+            · rw [analyze_failure]
+              exact ih_ask _ _ _ _ type spelled inv (rest_servers _)
+          rw [whole] at sent ⊢
+          dsimp only at sent ⊢
+          simp only [ite_whole]
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ zone ∈ zones, zone ∈ db.zones := fun zone mem => only address zone ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)

@@ -303,14 +303,16 @@ example :
   decide +kernel
 
 /--
-A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 6 on its work.
+A resolver that always takes the first thing it can do finds the address of `x.a`, with a limit of 8 on its work.
 It asks the address `2`, where nothing is, then the root name server at `1`, and then the name server of `a` at
 `3`, twice: for `x.a`, which is an alias, and for `www.a`, since it trusts only the CNAME record of the first
-response (RFC 2181, 5.4.1). A limit of 5 is too small.
+response (RFC 2181, 5.4.1). The root name server is asked for the A records of `a` and no more (RFC 9156). For the
+AAAA records the name server of `a` is asked four times, since each of the two names is asked for with the type A
+first. A limit of 7 is too small.
 
 This is one run for one host, and not a proof of the top-level statement.
 -/
-example : lookup net 6 (fun _ => 0) (fun _ => 0) xA = some [.IPv4 5] ∧ lookup net 5 (fun _ => 0) (fun _ => 0) xA = none := by
+example : lookup net 8 (fun _ => 0) (fun _ => 0) xA = some [.IPv4 5] ∧ lookup net 7 (fun _ => 0) (fun _ => 0) xA = none := by
   decide +kernel
 
 /-! ## Name servers that need each other

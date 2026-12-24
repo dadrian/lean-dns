@@ -21,13 +21,15 @@ private theorem analyze_truncated (SNAME : Name) (STYPE : TYPE) (count : Int) (q
 7.4: when a response is truncated, the resolver does not cache a possibly partial set of RRs: it caches nothing of
 the response. If the address that the resolver chooses in step 3 sends a truncated response to its query, the
 request goes on as from step 4d, with the cache as it was and with the other entries of SLIST. Only what the
-resolver remembers of addresses that gave no response may differ (`silent`, for RFC 9520, 3.1).
+resolver remembers of addresses that gave no response may differ (`silent`, for RFC 9520, 3.1). The query is the
+one that step 3 sends, which may ask for a part of SNAME (RFC 9156).
 -/
 theorem truncated_notCached (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {address : Address}
     {response : Message}
     (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.address address))
-    (received : send address (Resolver.query SNAME STYPE (ids state.choices)) = some response)
+    (received : send address (Resolver.query (Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added).1
+      (Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added).2 (ids state.choices)) = some response)
     (truncated : response.Header.TC = true) :
     ∃ silent, ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
       ask SBELT send ids choice counter SNAME STYPE

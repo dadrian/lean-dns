@@ -52,11 +52,19 @@ private theorem silent_kept (SBELT : List Address) (send : Address → Message �
       · split
         · exact ih_ask _ _ _ _ (List.mem_cons_of_mem _ mem)
         · next response _ =>
-          generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+          generalize analyze _ _ SLIST.count _ response = analysis
           cases analysis with
-          | answer result answers => exact mem
+          | answer result answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ mem
+            · exact mem
           | delegation rrs => exact ih_ask _ _ _ _ mem
-          | «alias» target answers => exact ih_request _ _ _ mem
+          | «alias» target answers =>
+            dsimp only
+            split
+            · exact ih_ask _ _ _ _ mem
+            · exact ih_request _ _ _ mem
           | bizarre => exact ih_ask _ _ _ _ mem
 
 private theorem run_same (SBELT : List Address) {send other : Address → Message → Option Message}
@@ -110,24 +118,33 @@ private theorem run_same (SBELT : List Address) {send other : Address → Messag
         obtain ⟨AAAA, s2⟩ := second
         cases A <;> cases AAAA <;> exact ih_ask _ _ _ _ k2
       · next address' _ =>
+        generalize Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added = asking
         by_cases asked : (state.silent.any fun entry =>
-            entry.1 = address' ∧ entry.2.1 ≈ SNAME ∧ entry.2.2 = STYPE) = true
+            entry.1 = address' ∧ entry.2.1 ≈ asking.1 ∧ entry.2.2 = asking.2) = true
         · simp only [asked, ↓reduceIte]
           exact ih_ask _ _ _ _ (List.mem_cons_of_mem _ mem)
-        · have sent : send address' (query SNAME STYPE (ids state.choices)) =
-              other address' (query SNAME STYPE (ids state.choices)) := by
-            rcases same address' (query SNAME STYPE (ids state.choices)) with eq | ⟨rfl, at_name, rfl⟩
+        · have sent : send address' (query asking.1 asking.2 (ids state.choices)) =
+              other address' (query asking.1 asking.2 (ids state.choices)) := by
+            rcases same address' (query asking.1 asking.2 (ids state.choices)) with eq | ⟨rfl, at_name, rfl⟩
             · exact eq
             · exact absurd (List.any_eq_true.2 ⟨_, mem, decide_eq_true ⟨rfl, Setoid.symm at_name, rfl⟩⟩) asked
           rw [← sent]
           split
           · exact ih_ask _ _ _ _ (List.mem_cons_of_mem _ mem)
           · next response _ =>
-            generalize analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices)) response = analysis
+            generalize analyze _ _ SLIST.count _ response = analysis
             cases analysis with
-            | answer result answers => rfl
+            | answer result answers =>
+              dsimp only
+              split
+              · exact ih_ask _ _ _ _ mem
+              · rfl
             | delegation rrs => exact ih_ask _ _ _ _ mem
-            | «alias» target answers => exact ih_request _ _ _ mem
+            | «alias» target answers =>
+              dsimp only
+              split
+              · exact ih_ask _ _ _ _ mem
+              · exact ih_request _ _ _ mem
             | bizarre => exact ih_ask _ _ _ _ mem
 
 /--
@@ -145,15 +162,21 @@ theorem silent_notAsked (SBELT : List Address) {send other : Address → Message
     request SBELT send ids choice counter SNAME STYPE state = request SBELT other ids choice counter SNAME STYPE state :=
   (run_same SBELT ids choice same counter).1 SNAME STYPE state silent
 
-/-- 3.1: when no response comes from the address that step 3 chooses, the resolver remembers it for the query. -/
+/--
+3.1: when no response comes from the address that step 3 chooses, the resolver remembers it for the query, with
+the name and the type that the query asked for (RFC 9156, 2).
+-/
 theorem silent_remembered (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (SLIST : SLIST) (state : State) {address : Address}
     (chosen : SLIST.entries[choice state.choices % SLIST.entries.length]? = some (.address address))
-    (none : send address (query SNAME STYPE (ids state.choices)) = none) :
+    (none : send address (query (Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added).1
+      (Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added).2 (ids state.choices)) = none) :
     ask SBELT send ids choice (counter + 1) SNAME STYPE SLIST state =
       ask SBELT send ids choice counter SNAME STYPE
         { SLIST with entries := SLIST.entries.eraseIdx (choice state.choices % SLIST.entries.length) }
-        { state with choices := state.choices + 1, silent := (address, SNAME, STYPE) :: state.silent } := by
+        { state with
+          choices := state.choices + 1
+          silent := (address, Rfc9156.question SNAME STYPE SLIST.count.toNat SLIST.added) :: state.silent } := by
   rw [ask.eq_2]
   simp [chosen, none]
 

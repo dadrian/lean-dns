@@ -39,6 +39,9 @@ written to do each of these, and the clause table of RFC 1034 records where that
   name server only if it has none.
 - The resolver tries every address of every name server of a zone before it gives up. If it cannot find the
   addresses of a name server, it goes on with the others.
+- The resolver, which asks a name server for a part of the name first (RFC 9156), keeps that name server in SLIST
+  after an answer for the part, and asks for the whole name in the end. It takes a delegation from the response to
+  any of these queries.
 
 A loop of aliases is still ruled out (`noLoop`). The counter ends a lookup that meets one, with a failure, which
 cannot be told from a limit that is too small. Circles among the names of name servers are no longer ruled out.
