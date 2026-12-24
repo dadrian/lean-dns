@@ -8,10 +8,15 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 637 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 657 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
+
+The size of a message and the two transports are transcribed, and not used yet: the OPT record of RFC 6891, and what a
+name server sends over UDP and over TCP by RFC 7766. The network still carries every message whole, and the resolver
+does not ask again over TCP when a response is truncated. The check warns of this, with the rows "not met" of RFCs
+7766 and 9210.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -81,8 +86,8 @@ DNS/
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
                       clauses of other RFCs that amend it or that it amends
     Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3425.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean,
-    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc8020.lean, Rfc8767.lean, Rfc9156.lean, Rfc9471.lean, Rfc9499.lean,
-    Rfc9520.lean, Rfc9619.lean, each with its folder
+    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc6891.lean, Rfc7766.lean, Rfc8020.lean, Rfc8767.lean, Rfc9156.lean,
+    Rfc9210.lean, Rfc9471.lean, Rfc9499.lean, Rfc9520.lean, Rfc9619.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
   Audit.lean          lists the declarations, and which of them rest on sorry
@@ -177,9 +182,10 @@ to `DNS/RFC`.
 | 2672, and 6672, which replaces it | DNAME records are outside the scope. An alias here is a CNAME record. |
 | 1101, 1183, 1348, 1876 | They define or use types of records outside the scope. |
 | 8482 | It is about the QTYPE `*`, which a `Question` does not have. |
-| 1982, 1995, 1996, 5936 | Zone transfers are outside the scope, and nothing compares serial numbers. |
+| 1982, 1995, 1996, 5936, 9103 | Zone transfers are outside the scope, and nothing compares serial numbers. |
 | 2136, 2137 | Zones do not change in the model. |
-| 5966, 7766, 9210 | They are about TCP. The network of the model carries whole messages. |
+| 2671, 5966 | RFCs 6891 and 7766 replace them. |
+| 1536 | It lists errors of implementations. RFC 9210 changes a sentence of its introduction, on TCP. |
 | 2845, 8490 | TSIG and stateful operations need records or OPCODEs outside the scope. |
 | 2673 | It defines binary labels, which RFC 6891 makes obsolete. |
 | 5890 | Internationalized names are the concern of applications. A label here is any octets. |

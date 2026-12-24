@@ -1,0 +1,34 @@
+clause	kind	leanNames	departure	amendedBy	amends
+1	guidance		
+2	guidance		
+3	guidance		
+4	guidance		
+4.1	elsewhere		6.1.3: extendedRCODE, and 6.1.4 for the flags.
+4.2	elsewhere		5.
+4.3	defined	udpLimit Fits	The octets are counted without compression (Rfc1035.messageOctets), which a program is free to send. A response that a name server could compress to fit counts as too long.		Rfc1035:2.3.4 Rfc1035:4.2.1
+4.3	proved	le_udpLimit	
+5	elsewhere		RFC 1035, 3.1 and 4.1.4: Rfc1035.labelOctets writes a label of the one type, and Rfc1035.Represents reads a label of that type or a pointer. So no binary label is generated or passed.
+6	guidance		
+6.1	guidance		
+6.1.1	defined	typeValue Responds size	The record is by itself: a Message has no place for it yet. size does not say that the record adds one to ARCOUNT, which matters only for a message with 65535 other records in the additional section.
+6.1.1	pending		That a responder includes an OPT record if the request has one, that a message has at most one, and FORMERR for a query with more. NameServer.algorithm, of RFC 1034, 4.3.2, takes and gives a Message, and Resolver.query, of 5.3.3, makes one: none has an OPT record. That the record is not cached, forwarded or stored is to be true of where it is put: outside the sections of resource records.		Rfc1034:4.3.2 Rfc1034:5.3.3
+6.1.2	defined	OPT optOctets	Without options. The agents of the model understand no option, which they must ignore, and send none, so RDLEN is zero.
+6.1.2	proved	optOctets_length	
+6.1.3	defined	ttlField extendedRCODE BADVERS IsVersion0	No number is cut: the fields of ttlField have 8, 8, 1 and 15 bits, and the 15 of Z are zero.		Rfc1035:4.1.1
+6.1.3	pending		That a responder answers BADVERS to a version that it does not implement, and with the version that it implements.
+6.1.4	elsewhere		6.1.2 and 6.1.3: OPT.DO and ttlField. DNSSEC is outside the scope, so the flag is carried and means nothing.
+6.2	guidance		
+6.2.1	elsewhere		6.1.1.
+6.2.2	omitted		Optional: a requestor may ask without an OPT record a server that does not support one. A name server that answers FORMERR to a query with the record is one that fails, for the model.
+6.2.3	defined	payloadSize	Which value a requestor chooses is left to it: nothing is fragmented or lost for its size in the model.
+6.2.4	guidance		
+6.2.5	elsewhere		6.2.3: payloadSize. The values to start from are guidance.
+6.2.6	omitted		Middleboxes are not modelled: a query has the response of the address that it was sent to (Network.send in DNS/Host.lean).
+7	pending		That a responder sends no OPT record to a request without one (Responds says this, and udpLimit the limit that follows), FORMERR with an OPT record where the record of the request is at fault, and that the least response, also a truncated one, has the header, the question and an OPT record. Nothing sends an OPT record yet, and no name server truncates.		Rfc2181:9
+8	guidance		
+9	elsewhere		6.1.1: typeValue. 6.1.3: BADVERS.
+9.1	guidance		
+10	guidance		
+10.1	guidance		
+10.2	guidance		
+A	guidance		
