@@ -17,10 +17,43 @@ private theorem rcode_eq (zones : List Zone) (query : Message) :
     (algorithm zones query).Header.RCODE =
       if query.Header.OPCODE ≠ .QUERY then .NotImplemented
       else if (search zones query.Question.QTYPE query.Question.QCLASS
-          ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) query.Question.QNAME).nameError
-        then .NameError else .NoError := by
+          (aliasLimit zones) query.Question.QNAME).nameError
+        then .NameError
+      else if (search zones query.Question.QTYPE query.Question.QCLASS
+          (aliasLimit zones) query.Question.QNAME).tooLong
+        then .YXDomain else .NoError := by
   unfold algorithm
   split <;> rfl
+
+/-- A name server that holds no DNAME record does not find that a name would become too long. -/
+private theorem search_notTooLong {zones : List Zone} (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME)
+    (QTYPE : TYPE) (QCLASS : CLASS) :
+    ∀ (aliases : Nat) (QNAME : Name), (search zones QTYPE QCLASS aliases QNAME).tooLong = false := by
+  intro aliases
+  induction aliases using Nat.strongRecOn with
+  | ind aliases ih =>
+    intro QNAME
+    unfold search
+    split
+    · next zone nearest =>
+      split
+      · rfl
+      · split
+        · next dname redirection =>
+          obtain ⟨mem, type, -⟩ := redirection_eq_some redirection
+          exact absurd type (plain zone (nearestZone_eq_some nearest).1 dname mem)
+        simp only
+        split
+        · rfl
+        · split
+          · split
+            · split
+              · rfl
+              · exact ih _ (by omega) _
+            · rfl
+          · rfl
+          · rfl
+    · rfl
 
 private theorem qr_eq (zones : List Zone) (query : Message) : (algorithm zones query).Header.QR = true := by
   unfold algorithm
@@ -32,18 +65,24 @@ restarted with the name at the end of the CNAME records in the answer. So it is 
 exist, and zero if the chain ends without an error.
 
 A query for the type CNAME follows no CNAME record, so it is left out. A loop of CNAME records has no name at its
-end, so `chain` leaves it out.
+end, so `chain` leaves it out. `plain` says that the name server holds no DNAME record: for answers with DNAME
+records (RFC 6672, 3.1) this is not proved.
 -/
-theorem rcode_finalCycle {zones : List Zone} (query : Message) (type : query.Question.QTYPE ≠ .CNAME) {name : Name}
+theorem rcode_finalCycle {zones : List Zone} (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME)
+    (query : Message) (type : query.Question.QTYPE ≠ .CNAME) {name : Name}
     (chain : Rfc2308.IsQNAME (algorithm zones query).Answer query.Question.QNAME name) :
     (algorithm zones query).Header.RCODE = (algorithm zones (restart query name)).Header.RCODE := by
-  have same := Rfc2308.nameError_iff_QNAME query type chain
+  have same := Rfc2308.nameError_iff_QNAME plain query type chain
+  have short := search_notTooLong plain query.Question.QTYPE query.Question.QCLASS (aliasLimit zones)
   simp only [Rfc2308.IsNameError, qr_eq, true_and] at same
   change _ ↔ (algorithm zones (restart query name)).Header.RCODE = _ at same
   rw [rcode_eq, rcode_eq] at same ⊢
   by_cases opcode : query.Header.OPCODE = .QUERY
   · have opcode' : (restart query name).Header.OPCODE = .QUERY := opcode
-    simp only [opcode, opcode', ne_eq, not_true_eq_false, ↓reduceIte] at same ⊢
+    have short' : (search zones (restart query name).Question.QTYPE (restart query name).Question.QCLASS
+        (aliasLimit zones) (restart query name).Question.QNAME).tooLong = false := short name
+    simp only [opcode, opcode', short query.Question.QNAME, short', ne_eq, not_true_eq_false, ↓reduceIte,
+      Bool.false_eq_true] at same ⊢
     split at same <;> split at same <;> simp_all
   · have opcode' : ¬ (restart query name).Header.OPCODE = .QUERY := opcode
     simp [opcode, opcode']
@@ -58,11 +97,11 @@ theorem aa_firstCycle {zones : List Zone} (query : Message) (opcode : query.Head
       ∃ zone, nearestZone zones query.Question.QCLASS query.Question.QNAME = some zone ∧
         Zone.IsAuthoritativeFor zone query.Question.QNAME := by
   have aa : (algorithm zones query).Header.AA = (search zones query.Question.QTYPE query.Question.QCLASS
-      ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) query.Question.QNAME).authoritative := by
+      (aliasLimit zones) query.Question.QNAME).authoritative := by
     unfold algorithm
     simp [opcode]
   rw [aa]
-  generalize (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) = n
+  generalize aliasLimit zones = n
   generalize result : search zones query.Question.QTYPE query.Question.QCLASS n query.Question.QNAME = found
   unfold search at result
   split at result
@@ -78,6 +117,15 @@ theorem aa_firstCycle {zones : List Zone} (query : Message) (opcode : query.Head
     · next no_cut =>
       have authority := cut_eq_none sub no_cut
       simp only [authority, iff_true]
+      split at result
+      · subst result
+        split
+        · rfl
+        · dsimp only
+          split
+          · rfl
+          · split <;> rfl
+        · rfl
       generalize ite (Rfc4592.Zone.Exists zone query.Question.QNAME) _ _ = data at result
       subst result
       cases data with

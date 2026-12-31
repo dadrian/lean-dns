@@ -239,19 +239,20 @@ theorem dead_remembered (SBELT : List Address) (send : Address → Message → O
 
 /--
 3.3: no query is sent for a name in a zone whose name servers all failed, also not to the name servers of its
-parent zone and of the other zones above it. When the cache has neither the data nor an alias for SNAME, and SNAME
-is in a zone that the resolver remembers (`State.dead`), the request fails at step 2 and leaves the state as it
+parent zone and of the other zones above it. When the cache has neither the data nor an alias for SNAME, by a CNAME
+record at it or a DNAME record above it, and SNAME is in a zone that the resolver remembers (`State.dead`), the request fails at step 2 and leaves the state as it
 was: no name server is chosen and nothing is sent.
 -/
 theorem dead_notAsked (SBELT : List Address) (send : Address → Message → Option Message) (ids : IDs) (choice : Choice)
     (counter : Nat) (SNAME : Name) (STYPE : TYPE) (state : State) {zone : Name}
     (noData : ((state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).filter (·.TYPE = STYPE)) = [])
     (noAlias : (state.CACHE.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).findSome? CNAME? = none)
+    (noDNAME : cachedRedirection state.CACHE SNAME = none)
     (dead : zone ∈ state.dead) (below : IsSubdomain SNAME zone) :
     request SBELT send ids choice (counter + 1) SNAME STYPE state = (.failure, state) := by
   have any : (state.dead.any fun zone => IsSubdomain SNAME zone) = true :=
     List.any_eq_true.2 ⟨zone, dead, decide_eq_true below⟩
   rw [request.eq_2]
-  simp only [noData, noAlias, any, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
+  simp only [noData, noAlias, noDNAME, Option.or_none, any, List.isEmpty_nil, not_true_eq_false, ↓reduceIte]
 
 end DNS.RFC.Rfc9520

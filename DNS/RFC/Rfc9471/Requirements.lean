@@ -79,6 +79,15 @@ private theorem search_glue (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) 
       · intro named host data rr mem
         exact List.mem_flatMap.2 ⟨host, List.mem_filterMap.2 ⟨ns, named, nsdname data⟩, mem⟩
       · split
+        · split
+          · exact fun named => absurd named List.not_mem_nil
+          · split
+            · exact fun named => absurd named List.not_mem_nil
+            · split
+              · exact fun named => absurd named List.not_mem_nil
+              · exact ih _ (by omega) _ ns
+          · exact fun named => absurd named List.not_mem_nil
+        split
         · exact fun named host data => negative named data
         · split
           · split

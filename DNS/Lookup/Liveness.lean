@@ -352,9 +352,8 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
       · exact dead
       · split
         · next target found =>
-          obtain ⟨rr, mem, cname⟩ := List.exists_of_findSome?_eq_some found
           exact ih_request target STYPE state type
-            (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv quiet dead
+            (db.mem_spellings top target) inv quiet dead
         · split
           · exact dead
           · exact ih_ask _ _ _ _ type spelled inv (inv.servers net.SBELT SNAME) quiet dead
@@ -519,7 +518,7 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
-            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
+            have records := search_universe held top STYPE (aliasLimit zones)
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at records
             generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices))
@@ -531,14 +530,14 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
               exact ih_ask _ _ _ _ type spelled inv' (inv'.servers net.SBELT SNAME) quiet dead
                 (bestServers_whole wf inv' SNAME)
             | «alias» target answers =>
-              obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
+              have kept := analyze_alias eq
               have inside : ∀ x ∈ answers,
                   x ∈ (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))).Answer :=
                 fun x x_mem => (kept x x_mem).1
               have inv' := inv.answers full.2 (fun x x_mem => not_ns_of_type type (records x (inside x x_mem)).2)
                 (fun x x_mem => (records x (inside x x_mem)).1)
               exact ih_request target STYPE _ type
-                (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' quiet dead
+                (db.mem_spellings top target) inv' quiet dead
             | bizarre =>
               refine rest_case (fun zone sub count_zone _ works => ?_) _ quiet
               obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works
@@ -843,14 +842,13 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
       · nofun
       · split
         · next target found =>
-          obtain ⟨rr, mem, cname⟩ := List.exists_of_findSome?_eq_some found
-          have isAlias := cache_alias inv.ok found
+          have isAlias := cache_alias wf inv.ok found
           cases has_depth with
           | none no => exact absurd isAlias (no _)
           | @step _ depth all =>
             have := succ_mul (depth + 1)
             exact ih_request target STYPE state depth type (closed _ _ named isAlias)
-              (Database.cname_spelled (inv.spelled.1 rr (List.mem_filter.1 mem).1) cname) inv quiet dead honest cond
+              (db.mem_spellings top target) inv quiet dead honest cond
               (all _ isAlias) (by omega)
         · split
           · next is_dead =>
@@ -1186,7 +1184,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
           obtain ⟨zones, running, ⟨-, rfl⟩ | ⟨code, fault, rfl⟩⟩ := send_cases (of_asked sent)
           · have held : ∀ z ∈ zones, z ∈ db.zones := fun z mem => only address z ⟨zones, running, mem⟩
             have full := analyze_algorithm wf held type SNAME SLIST.count (ids state.choices)
-            have records := search_universe held top STYPE ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
+            have records := search_universe held top STYPE (aliasLimit zones)
               SNAME spelled
             rw [← algorithm_answer zones SNAME STYPE (ids state.choices)] at records
             generalize eq : analyze SNAME STYPE SLIST.count (query SNAME STYPE (ids state.choices))
@@ -1195,7 +1193,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
             | answer result answers => exact (analyze_answer eq).1
             | delegation rrs => exact delegation_case zones rrs SNAME held (IsSubdomain.refl SNAME) full
             | «alias» target answers =>
-              obtain ⟨kept, rr, mem, cname⟩ := analyze_alias eq
+              have kept := analyze_alias eq
               have inside : ∀ x ∈ answers,
                   x ∈ (NameServer.algorithm zones (query SNAME STYPE (ids state.choices))).Answer :=
                 fun x x_mem => (kept x x_mem).1
@@ -1207,14 +1205,18 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
                 have has_depth' := all _ full.1
                 have := succ_mul depth
                 have := succ_mul (depth + 1)
-                -- Step 4c caches CNAME records alone (RFC 2181, 5.4.1), so no name gets a part of its addresses.
+                -- Steps 4c and 4d cache CNAME or DNAME records alone (RFC 2181, 5.4.1), so no name gets a part of its
+                -- addresses.
                 refine ih_request target STYPE _ depth type (closed _ _ named full.1)
-                  (Database.cname_spelled (records rr (inside rr mem)).1 cname) inv' quiet dead (Honest.nil rfl) (fun other half => ?_)
+                  (db.mem_spellings top target) inv' quiet dead (Honest.nil rfl) (fun other half => ?_)
                   has_depth' (by omega)
                 rcases half.of_add with old | ⟨x, x_mem, -, x_address⟩
                 · exact cond other old
-                · rw [address_of_cname (kept x x_mem).2.2.2] at x_address
-                  cases x_address
+                · rcases (kept x x_mem).2.2 with ⟨-, cname⟩ | ⟨dname, -⟩
+                  · rw [address_of_cname cname] at x_address
+                    cases x_address
+                  · rw [address_of_dname dname] at x_address
+                    cases x_address
             | bizarre =>
               refine rest_case (fun works => ?_) _ quiet
               obtain ⟨⟨zones', running', zone_held⟩, -⟩ := works
@@ -1235,7 +1237,7 @@ theorem sure_exists {db : Database} {net : Network} (wf : db.WellFormed)
   | 0 => ⟨0, fun k lt => absurd lt (Nat.not_lt_zero k)⟩
   | level + 1 => by
     obtain ⟨before, prev⟩ := sure_exists wf only top level
-    refine ⟨before + ((db.records.filterMap CNAME?).length + 1) * net.perAlias db top, fun k lt => ?_⟩
+    refine ⟨before + (Name.all.length + 1) * net.perAlias db top, fun k lt => ?_⟩
     intro counter ids choice host STYPE state type server way inv quiet dead honest cond enough
     by_cases eq : k = level
     · subst eq
@@ -1259,14 +1261,14 @@ theorem algorithm_live {db : Database} {net : Network} (wf : db.WellFormed) {hos
   obtain ⟨level, all⟩ := Network.ReachableAt.uniform db.zones (db.Needs host)
     fun zone _ needs => (serves.reachable zone needs).level
   obtain ⟨before, prev⟩ := sure_exists wf serves.only host level
-  refine ⟨before + ((db.records.filterMap CNAME?).length + 1) * net.perAlias db host, ?_⟩
+  refine ⟨before + (Name.all.length + 1) * net.perAlias db host, ?_⟩
   intro limit enough ids choice STYPE type
   -- The names that the request may come to are those whose needs are among the needs of the host.
   have live := (request_live wf serves.only host prev (fun a => ∀ zone, db.Needs a zone → db.Needs host zone)
     (fun a b named isAlias zone needs => named zone (.alias isAlias needs))
     (fun a named zone reaches => all zone reaches.mem (named zone (.way reaches))) ids choice limit).1 host STYPE {} _
     type (fun _ needs => needs)
-    List.mem_cons_self (Inv.empty db host) (fun _ mem => absurd mem List.not_mem_nil) (fun _ mem => absurd mem List.not_mem_nil)
+    (db.mem_spellings host host) (Inv.empty db host) (fun _ mem => absurd mem List.not_mem_nil) (fun _ mem => absurd mem List.not_mem_nil)
     (Honest.nil rfl) (fun other half => by
       obtain ⟨⟨_, mem, -⟩, -⟩ := half
       cases mem) (wf.aliasDepth host) enough

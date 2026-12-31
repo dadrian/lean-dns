@@ -22,7 +22,7 @@ theorem ResultOK.of_alias {db : Database} (wf : db.WellFormed) {SNAME target : N
 
 /-- Step 1: the records of the type that the cache has for a name are the truth. -/
 theorem cache_data {db : Database} (wf : db.WellFormed) {answers : List RR} (ok : CacheOK db answers)
-    {SNAME : Name} {STYPE : TYPE} (type : STYPE ≠ .CNAME)
+    {SNAME : Name} {STYPE : TYPE} (type : STYPE ≠ .CNAME) (type' : STYPE ≠ .DNAME)
     (some : ¬ ((answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).filter (·.TYPE = STYPE)).isEmpty) :
     ResultOK db SNAME STYPE
       (.data ((answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).filter (·.TYPE = STYPE))) := by
@@ -37,9 +37,10 @@ theorem cache_data {db : Database} (wf : db.WellFormed) {answers : List RR} (ok 
       ∀ rr0, Zone.Gives zone rr.NAME rr0 → rr0.TYPE = rr.TYPE →
         ∃ rr' ∈ answers, rr'.NAME ≈ rr.NAME ∧ rr' = renamed rr0 rr'.NAME := by
     intro rr mem eq
-    rcases ok rr mem with ⟨target, cname, -⟩ | h
+    rcases ok rr mem with ⟨target, cname, -⟩ | ⟨-, h⟩ | ⟨is_dname, -⟩
     · exact absurd ((type_of_cname? cname).symm.trans eq).symm type
     · exact h
+    · exact absurd (is_dname.symm.trans eq).symm type'
   intro a
   constructor
   · rintro ⟨rr, mem, address⟩
@@ -59,17 +60,30 @@ theorem cache_data {db : Database} (wf : db.WellFormed) {answers : List RR} (ok 
     exact ⟨rr', (mem_data rr').2 ⟨mem', (type_of_address address').2, Setoid.trans at_name' at_name,
       (type_of_address address').1.trans eq_a⟩, address'⟩
 
-/-- Step 1: a CNAME record that the cache has for a name shows an alias of the database. -/
-theorem cache_alias {db : Database} {answers : List RR} (ok : CacheOK db answers) {SNAME target : Name}
-    (found : (answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).findSome? CNAME? = some target) :
+/--
+Step 1: a CNAME record that the cache has for a name shows an alias of the database, and so does a DNAME record
+that it has above the name (RFC 6672, 3.4.1).
+-/
+theorem cache_alias {db : Database} (wf : db.WellFormed) {cache : CACHE} (ok : CacheOK db cache.answers)
+    {SNAME target : Name}
+    (found : ((cache.answers.filter fun rr => rr.CLASS = .IN ∧ rr.NAME ≈ SNAME).findSome? CNAME?).or
+      (cachedRedirection cache SNAME) = some target) :
     db.IsAlias SNAME target := by
-  obtain ⟨rr, mem, cname⟩ := List.exists_of_findSome?_eq_some found
-  simp only [List.mem_filter, decide_eq_true_eq] at mem
-  rcases ok rr mem.1 with ⟨target', cname', isAlias⟩ | ⟨zone, -, none, ⟨rr0, gives, eq⟩, -⟩
-  · rw [cname] at cname'
-    cases cname'
-    exact isAlias.congr mem.2.2
-  · exact absurd ((congrArg RR.TYPE eq).symm.trans (type_of_cname? cname)) (none rr0 gives)
+  rcases Option.or_eq_some_iff.1 found with found | ⟨-, found⟩
+  · obtain ⟨rr, mem, cname⟩ := List.exists_of_findSome?_eq_some found
+    simp only [List.mem_filter, decide_eq_true_eq] at mem
+    rcases ok rr mem.1 with ⟨target', cname', isAlias⟩ | ⟨-, zone, -, none, ⟨rr0, gives, eq⟩, -⟩ | ⟨is_dname, -⟩
+    · rw [cname] at cname'
+      cases cname'
+      exact isAlias.congr mem.2.2
+    · exact absurd ((congrArg RR.TYPE eq).symm.trans (type_of_cname? cname)) (none rr0 gives)
+    · exact absurd ((type_of_cname? cname).symm.trans is_dname) (by decide)
+  · obtain ⟨rr, mem, redirected⟩ := List.exists_of_findSome?_eq_some found
+    have is_dname := (Rfc6672.redirected_eq_some redirected).1
+    rcases ok rr (List.mem_filter.1 mem).1 with ⟨target', cname', -⟩ | ⟨no, -⟩ | ⟨-, zone, zone_mem, in_zone⟩
+    · exact absurd ((type_of_cname? cname').symm.trans is_dname) (by decide)
+    · exact absurd is_dname no
+    · exact wf.isAlias_of_redirected zone_mem in_zone redirected
 
 /-- What step 4 makes of whatever a name server sends is the truth: each name server is honest. -/
 theorem analyze_send {db : Database} {net : Network} (wf : db.WellFormed)
@@ -114,14 +128,15 @@ theorem request_safe {db : Database} {net : Network} (wf : db.WellFormed)
     constructor
     · intro SNAME STYPE state type ok
       have ne : STYPE ≠ .CNAME := by rcases type with rfl | rfl <;> decide
+      have ne' : STYPE ≠ .DNAME := by rcases type with rfl | rfl <;> decide
       rw [request.eq_2]
       dsimp only
       split
-      · next some => exact ⟨cache_data wf ok ne some, ok⟩
+      · next some => exact ⟨cache_data wf ok ne ne' some, ok⟩
       · split
         · next target found =>
           have h := ih_request target STYPE state type ok
-          exact ⟨h.1.of_alias wf (cache_alias ok found), h.2⟩
+          exact ⟨h.1.of_alias wf (cache_alias wf ok found), h.2⟩
         · split
           · exact ⟨trivial, ok⟩
           · exact ih_ask _ _ _ _ type ok

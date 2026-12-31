@@ -16,6 +16,7 @@ def SameData {c d : CLASS} : RDATA c → RDATA d → Prop
   | .SOA m r s f t e n, .SOA m' r' s' f' t' e' n' =>
     m ≈ m' ∧ r ≈ r' ∧ s = s' ∧ f = f' ∧ t = t' ∧ e = e' ∧ n = n'
   | .AAAA a, .AAAA b => a = b
+  | .DNAME a, .DNAME b => a ≈ b
   | _, _ => False
 
 /-- 5: the Resource Record Set of a label, class and type: the records of `rrs` that have all three. -/
