@@ -13,79 +13,32 @@ It uses the lemmas on steps 2 and 3b of the name server in `DNS/Lookup/NameServe
 namespace DNS.RFC.Rfc6604
 open Rfc1034 NameServer
 
-private theorem rcode_eq (zones : List Zone) (query : Message) :
-    (algorithm zones query).Header.RCODE =
-      if query.Header.OPCODE ≠ .QUERY then .NotImplemented
-      else if (search zones query.Question.QTYPE query.Question.QCLASS
-          (aliasLimit zones) query.Question.QNAME).nameError
-        then .NameError
-      else if (search zones query.Question.QTYPE query.Question.QCLASS
-          (aliasLimit zones) query.Question.QNAME).tooLong
-        then .YXDomain else .NoError := by
-  unfold algorithm
-  split <;> rfl
-
-/-- A name server that holds no DNAME record does not find that a name would become too long. -/
-private theorem search_notTooLong {zones : List Zone} (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME)
-    (QTYPE : TYPE) (QCLASS : CLASS) :
-    ∀ (aliases : Nat) (QNAME : Name), (search zones QTYPE QCLASS aliases QNAME).tooLong = false := by
-  intro aliases
-  induction aliases using Nat.strongRecOn with
-  | ind aliases ih =>
-    intro QNAME
-    unfold search
-    split
-    · next zone nearest =>
-      split
-      · rfl
-      · split
-        · next dname redirection =>
-          obtain ⟨mem, type, -⟩ := redirection_eq_some redirection
-          exact absurd type (plain zone (nearestZone_eq_some nearest).1 dname mem)
-        simp only
-        split
-        · rfl
-        · split
-          · split
-            · split
-              · rfl
-              · exact ih _ (by omega) _
-            · rfl
-          · rfl
-          · rfl
-    · rfl
-
-private theorem qr_eq (zones : List Zone) (query : Message) : (algorithm zones query).Header.QR = true := by
-  unfold algorithm
-  split <;> rfl
-
 /--
 3: the RCODE of the response is that of the final query cycle: of the response of the name server to the query
 restarted with the name at the end of the CNAME records in the answer. So it is a name error if that name does not
-exist, and zero if the chain ends without an error.
+exist, and zero if the chain ends without an error. The CNAME records may be synthesized from DNAME records, and
+the RCODE of the final cycle may be YXDOMAIN (RFC 6672, 3.1 and 3.2).
 
 A query for the type CNAME follows no CNAME record, so it is left out. A loop of CNAME records has no name at its
-end, so `chain` leaves it out. `plain` says that the name server holds no DNAME record: for answers with DNAME
-records (RFC 6672, 3.1) this is not proved.
+end, so `chain` leaves it out. `fits` says that the answer has no more CNAME records than the name server follows
+for one query, so that it was not cut there (`Rfc2308.rcode_QNAME_of_fits`). For an answer that is cut the
+statement is false: its RCODE is 0, whatever the final cycle would give.
+-/
+theorem rcode_finalCycle_of_fits {zones : List Zone} (query : Message) (type : query.Question.QTYPE ≠ .CNAME)
+    {name : Name} (chain : Rfc2308.IsQNAME (algorithm zones query).Answer query.Question.QNAME name)
+    (fits : (algorithm zones query).Answer.countP (·.TYPE = .CNAME) ≤ aliasLimit zones) :
+    (algorithm zones query).Header.RCODE = (algorithm zones (restart query name)).Header.RCODE :=
+  Rfc2308.rcode_QNAME_of_fits query type chain fits
+
+/--
+3: the same, for a name server that holds no DNAME record (`plain`). It cuts no chain that ends, so the condition
+on the number of CNAME records in the answer is not needed.
 -/
 theorem rcode_finalCycle {zones : List Zone} (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME)
     (query : Message) (type : query.Question.QTYPE ≠ .CNAME) {name : Name}
     (chain : Rfc2308.IsQNAME (algorithm zones query).Answer query.Question.QNAME name) :
-    (algorithm zones query).Header.RCODE = (algorithm zones (restart query name)).Header.RCODE := by
-  have same := Rfc2308.nameError_iff_QNAME plain query type chain
-  have short := search_notTooLong plain query.Question.QTYPE query.Question.QCLASS (aliasLimit zones)
-  simp only [Rfc2308.IsNameError, qr_eq, true_and] at same
-  change _ ↔ (algorithm zones (restart query name)).Header.RCODE = _ at same
-  rw [rcode_eq, rcode_eq] at same ⊢
-  by_cases opcode : query.Header.OPCODE = .QUERY
-  · have opcode' : (restart query name).Header.OPCODE = .QUERY := opcode
-    have short' : (search zones (restart query name).Question.QTYPE (restart query name).Question.QCLASS
-        (aliasLimit zones) (restart query name).Question.QNAME).tooLong = false := short name
-    simp only [opcode, opcode', short query.Question.QNAME, short', ne_eq, not_true_eq_false, ↓reduceIte,
-      Bool.false_eq_true] at same ⊢
-    split at same <;> split at same <;> simp_all
-  · have opcode' : ¬ (restart query name).Header.OPCODE = .QUERY := opcode
-    simp [opcode, opcode']
+    (algorithm zones query).Header.RCODE = (algorithm zones (restart query name)).Header.RCODE :=
+  Rfc2308.rcode_QNAME plain query type chain
 
 /--
 2.1: the AA bit of the response is set exactly when the name server is an authority for the first owner name in the

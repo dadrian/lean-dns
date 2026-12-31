@@ -109,6 +109,34 @@ theorem tooLong :
     (NameServer.algorithm [longZone] (Resolver.query (name "abcd.x.") .A 0)).Header.RCODE = .NameError := by
   decide +kernel
 
+/-- 3.2: a zone, ours, in which one DNAME record is used twice on the way from `www.old.` -/
+def cutZone : Zone where
+  origin := Name.root
+  CLASS := .IN
+  RRs := [
+    ⟨Name.root, .IN, 3600, .SOA (name "ns.") (name "hostmaster.") 1 2 3 4 5⟩,
+    ⟨name "old.", .IN, 3600, .DNAME (name "new.")⟩,
+    ⟨name "www.new.", .IN, 3600, .CNAME (name "web.old.")⟩]
+
+/--
+3.2: a chain that is longer than the number of aliases that the name server follows. The zone has two records to
+follow, and the way from `www.old.` has three steps, since it uses the DNAME record twice: to `www.new.`, to
+`web.old.` and to `web.new.`, which does not exist. The name server copies the DNAME record once, stops after the
+third CNAME record, and answers with the RCODE 0, where its answer for `web.new.` is a name error. So the RCODE is
+not that of the final query cycle (RFC 6604, 3; RFC 2308, 2.1): `Rfc6604.rcode_finalCycle_of_fits` is for answers
+with no more CNAME records than the name server follows.
+-/
+theorem cut :
+    NameServer.aliasLimit [cutZone] = 2 ∧
+    (NameServer.algorithm [cutZone] (Resolver.query (name "www.old.") .A 0)).Answer =
+      [⟨name "old.", .IN, 3600, .DNAME (name "new.")⟩,
+       ⟨name "www.old.", .IN, 3600, .CNAME (name "www.new.")⟩,
+       ⟨name "www.new.", .IN, 3600, .CNAME (name "web.old.")⟩,
+       ⟨name "web.old.", .IN, 3600, .CNAME (name "web.new.")⟩] ∧
+    (NameServer.algorithm [cutZone] (Resolver.query (name "www.old.") .A 0)).Header.RCODE = .NoError ∧
+    (NameServer.algorithm [cutZone] (Resolver.query (name "web.new.") .A 0)).Header.RCODE = .NameError := by
+  decide +kernel
+
 /-- The address of the name server that holds `zone`. -/
 def server : Address := .IPv4 0xC0000201
 

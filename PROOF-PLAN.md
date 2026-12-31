@@ -241,6 +241,14 @@ name asked for.
 - `Database.NoName` has one more condition for a name that does not exist: no DNAME record of the zone leads from
   it to another name. A name that a DNAME record would make too long is such a name, and its lookup gives a name
   error.
-- The theorems on the end of a chain of CNAME records in one response (RFC 2308, 2.1 and 3, and RFC 6604, 3) are
-  now stated for a name server that holds no DNAME record. With DNAME records they are open: their proof counts
-  the names that an answer passes against the CNAME records of the zones.
+- The theorems on the end of a chain of CNAME records in one response (RFC 2308, 2.1 and 3, and RFC 6604, 3) hold
+  with DNAME records for an answer that the name server did not cut: one with no more CNAME records than it
+  follows (`rcode_QNAME_of_fits`, `noData_carriesSOA_of_fits`, `rcode_finalCycle_of_fits`). For an answer that
+  is cut they are false (`Rfc6672.Examples.cut`). Without DNAME records no chain that ends is cut, and the
+  theorems have no such condition. The proof follows the search round by round (`Round`, in
+  `DNS/RFC/Rfc2308/Requirements.lean`), looks only at the CNAME records of an answer, and counts the names that
+  the chain passes against the CNAME records of the answer, or of the zones when there is no DNAME record.
+- The name server copies a DNAME record once when several names of an answer use it, and sees a loop by a CNAME
+  record at a name that the answer has been at. Both came from the proof of these theorems: the search first
+  stopped before it would use a DNAME record again, and took a DNAME record at the owner of a CNAME record for a
+  loop, and each gave the RCODE 0 for a chain that ends at a name that does not exist.

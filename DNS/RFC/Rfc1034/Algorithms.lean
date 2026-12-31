@@ -123,9 +123,8 @@ goes on with the name to which the DNAME record redirects QNAME. This comes befo
 that name would be too long, the search ends, for the RCODE YXDOMAIN.
 
 The text has no end for a loop of aliases. Here the search stops where the CNAME records come back to a name that
-it has been at, and the answer has each record of the loop once (RFC 2181, 5.5). It also stops where it comes back
-to a DNAME record that it has used, so that the answer has no DNAME record twice: the rest is for the resolver to
-ask for.
+it has been at, and the answer has each CNAME record of the loop once (RFC 2181, 5.5). A DNAME record that the
+search uses for several names is copied once.
 -/
 def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (QNAME : Name) : Found :=
   -- 2.
@@ -155,9 +154,10 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
             -- 5.5), unless the rest ends with it as the answer to a query for the type DNAME.
             let once := fun (rrs : List RR) => if QTYPE = .DNAME then rrs else rrs.filter (· ≠ dname)
             -- A loop of aliases: the rest comes back to this name, and the answer ends before that.
-            if rest.Answer.any fun rr => rr.NAME ≈ QNAME then
+            if rest.Answer.any fun rr => rr.TYPE = .CNAME ∧ rr.NAME ≈ QNAME then
               { authoritative := true
-                Answer := dname :: alias :: once (rest.Answer.takeWhile fun rr => ¬ rr.NAME ≈ QNAME) }
+                Answer := dname :: alias ::
+                  once (rest.Answer.takeWhile fun rr => ¬ (rr.TYPE = .CNAME ∧ rr.NAME ≈ QNAME)) }
             -- The RCODE is that of the last round (RFC 6604, 3).
             else { rest with authoritative := true, Answer := dname :: alias :: once rest.Answer }
         | some target, 0 => { authoritative := true, Answer := [dname, Rfc6672.synthesize dname QNAME target] }
@@ -182,10 +182,11 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
           match CNAME? alias with
           | some target =>
             let rest := search zones QTYPE QCLASS aliases target
-            -- A loop of aliases: the rest comes back to this name. The answer ends before the first record that
+            -- A loop of aliases: the rest comes back to this name. The answer ends before the CNAME record that
             -- is at this name again, so each CNAME record of the loop is there once (RFC 2181, 5.5).
-            if rest.Answer.any fun rr => rr.NAME ≈ alias.NAME then
-              { authoritative := true, Answer := alias :: rest.Answer.takeWhile fun rr => ¬ rr.NAME ≈ alias.NAME }
+            if rest.Answer.any fun rr => rr.TYPE = .CNAME ∧ rr.NAME ≈ alias.NAME then
+              { authoritative := true
+                Answer := alias :: rest.Answer.takeWhile fun rr => ¬ (rr.TYPE = .CNAME ∧ rr.NAME ≈ alias.NAME) }
             -- The RCODE is that of the last round (RFC 6604, 3), so a name error of the rest stays.
             else { rest with authoritative := true, Answer := alias :: rest.Answer }
           | none => { authoritative := true, Answer := [alias] }

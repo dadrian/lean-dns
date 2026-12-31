@@ -563,8 +563,8 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
             · refine .inr (.inr (.inl ⟨rfl, by simp, [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
                 pre, Setoid.refl _, internet dname d_mem, rfl, isAlias,
                 (ih'.chain.takeWhile _ ?_).once d_type⟩))
-              intro a b same_name _
-              simp only [equiv_iff.1 same_name, equiv_iff]
+              intro a b same_name same_type
+              simp only [same_type, equiv_iff.1 same_name, equiv_iff]
             · exact .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ih'.missing error⟩,
                 [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
                 pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain.once d_type⟩))
@@ -585,8 +585,8 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
             split
             · refine .inr (.inr (.inl ⟨rfl, by simp, [], rr, target, _, rfl, nofun, name, cls, cname, isAlias,
                 ih'.chain.takeWhile _ ?_⟩))
-              intro a b same_name _
-              simp only [equiv_iff.1 same_name, equiv_iff]
+              intro a b same_name same_type
+              simp only [same_type, equiv_iff.1 same_name, equiv_iff]
             · exact .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ih'.missing error⟩,
                 [], rr, target, _, rfl, nofun, name, cls, cname, isAlias, ih'.chain⟩))
           | none =>
@@ -607,20 +607,20 @@ theorem of_mem_takeWhile {α} {p : α → Bool} {w : α} : ∀ {l : List α}, w 
       · exact of_mem_takeWhile mem
 
 /--
-No record of an answer section is at the name of a CNAME record before it: the search stops where a loop of
+No CNAME record of an answer section is at the name of a CNAME record before it: the search stops where a loop of
 aliases comes back to a name.
 -/
 theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .CNAME) (QCLASS : CLASS)
     (aliases : Nat) (QNAME : Name) :
-    (search zones QTYPE QCLASS aliases QNAME).Answer.Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
+    (search zones QTYPE QCLASS aliases QNAME).Answer.Pairwise fun a b => a.TYPE = .CNAME → b.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
   have plain (data : List RR) :
-      (data.filter (·.TYPE = QTYPE)).Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
+      (data.filter (·.TYPE = QTYPE)).Pairwise fun a b => a.TYPE = .CNAME → b.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME := by
     refine List.Pairwise.imp_of_mem (R := fun _ _ => True) ?_ (List.pairwise_of_forall fun _ _ => trivial)
-    intro a b a_mem _ _ is_cname
+    intro a b a_mem _ _ is_cname _
     exact absurd ((of_decide_eq_true (List.mem_filter.1 a_mem).2).symm.trans is_cname) type
   have first {dname : RR} (d_type : dname.TYPE = .DNAME) {rest : List RR}
-      (h : rest.Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME) :
-      (dname :: rest).Pairwise fun a b => a.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME :=
+      (h : rest.Pairwise fun a b => a.TYPE = .CNAME → b.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME) :
+      (dname :: rest).Pairwise fun a b => a.TYPE = .CNAME → b.TYPE = .CNAME → ¬ b.NAME ≈ a.NAME :=
     .cons (fun b _ is_cname => absurd (d_type.symm.trans is_cname) (by decide)) h
   induction aliases generalizing QNAME with
   | zero =>
@@ -656,14 +656,15 @@ theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .C
           | some target =>
             simp only [type, ↓reduceIte]
             split
-            · refine first d_type (.cons (fun b mem _ at_name => ?_)
+            · refine first d_type (.cons (fun b mem _ b_type at_name => ?_)
                 ((ih _).sublist ((once_sublist QTYPE dname _).trans (List.takeWhile_sublist _))))
-              have := of_mem_takeWhile (p := fun rr : RR => decide (¬ rr.NAME ≈ QNAME))
+              have := of_mem_takeWhile (p := fun rr : RR => decide (¬ (rr.TYPE = .CNAME ∧ rr.NAME ≈ QNAME)))
                 ((once_sublist QTYPE dname _).subset mem)
-              exact of_decide_eq_true this at_name
+              exact of_decide_eq_true this ⟨b_type, at_name⟩
             · next never =>
-              exact first d_type (.cons (fun b mem _ at_name =>
-                never (List.any_eq_true.2 ⟨b, (once_sublist QTYPE dname _).subset mem, decide_eq_true at_name⟩))
+              exact first d_type (.cons (fun b mem _ b_type at_name =>
+                never (List.any_eq_true.2
+                  ⟨b, (once_sublist QTYPE dname _).subset mem, decide_eq_true ⟨b_type, at_name⟩⟩))
                 ((ih _).sublist (once_sublist QTYPE dname _)))
         generalize ite (Zone.Exists _ QNAME) _ _ = data
         cases data with
@@ -675,11 +676,13 @@ theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .C
             dsimp only
             split
             · split
-              · exact .cons (fun b mem _ => of_decide_eq_true
-                    (of_mem_takeWhile (p := fun x : RR => decide (¬ x.NAME ≈ rr.NAME)) mem))
+              · exact .cons (fun b mem _ b_type at_name => of_decide_eq_true
+                    (of_mem_takeWhile (p := fun x : RR => decide (¬ (x.TYPE = .CNAME ∧ x.NAME ≈ rr.NAME))) mem)
+                    ⟨b_type, at_name⟩)
                   ((ih _).sublist (List.takeWhile_sublist _))
               · next never =>
-                exact .cons (fun b mem _ h => never (List.any_eq_true.2 ⟨b, mem, decide_eq_true h⟩)) (ih _)
+                exact .cons (fun b mem _ b_type h =>
+                  never (List.any_eq_true.2 ⟨b, mem, decide_eq_true ⟨b_type, h⟩⟩)) (ih _)
             · exact List.pairwise_singleton _ _
           | none => exact plain data
     · exact .nil
