@@ -11,7 +11,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 2.4	defined	Examples.missing	The example of 2.1 without its glue, since the response of the text has DNSSEC records.
 2.4	proved	Examples.missing_glue	
 3	guidance		
-3.1	required	referral_includes_glue	For NameServer.algorithm, of RFC 1034, 4.3.2. Messages have no size there, so no glue is left out and TC stays clear. Where the name server has authoritative addresses for the name of a server, it sends those in place of glue, as 3.3 says.		Rfc1034:4.3.2
+3.1	required	referral_includes_glue	For NameServer.algorithm, of RFC 1034, 4.3.2. That is the whole response. NameServer.response sends it whole, or else the least truncated response, with TC set and no record (RFC 7766, 4): so no referral goes out with a part of its glue. Where the name server has authoritative addresses for the name of a server, it sends those in place of glue, as 3.3 says.		Rfc1034:4.3.2
 3.1	defined	IsAvailable LacksGlue IsCutTo	How a referral may be cut when it does not fit. The text says that it updates RFC 1034 alone, but its rule for the TC bit also changes RFC 2181, 9, which has the bit set only for the answer and authority sections.		Rfc2181:9
 3.1	proved	isCutTo_self	
 3.2	required	referral_includes_glue	The text says that a server "should" include this glue. The theorem is for both kinds of name server.

@@ -8,8 +8,7 @@ clause	kind	leanNames	departure	amendedBy	amends
 2.4	guidance		
 2.5	guidance		
 2.6	guidance		
-3	not met		A DNS client must support TCP for sending queries, so that it can retry a truncated response. This is RFC 7766, 5: the resolver of RFC 1034, 5.3.3, does not ask again over TCP.		Rfc1034:5.3.3 Rfc1123:6.1.3.2
-3	pending		That a server serves queries over both transports, and does not refuse a query because it would have succeeded over the other one. Network.send, in DNS/Host.lean, has no transport yet. That operators and networks allow both is to be a part of the hypothesis on the name servers: one that works for a zone answers over both. RFC 1536 is not in the repository.
+3	elsewhere		RFC 7766, 5: Rfc7766.truncated_retried, for a client that retries a truncated response over TCP, and Rfc7766.response_TCP, for a server that answers there. That operators and networks allow both transports is a part of the hypothesis on the name servers: by Network.Works, in DNS/Host.lean, a name server works for a zone only if nothing goes wrong with a query over UDP or over TCP. A name server that refuses a transport is one that fails. RFC 1536 is not in the repository.		Rfc1034:5.3.3 Rfc1123:6.1.3.2
 4	guidance		
 4.1	omitted		For operators: connections, their limits and their timeouts are not modelled. That TCP may be used before any UDP query is RFC 7766, 5.
 4.2	omitted		For operators: connections, their limits and their timeouts are not modelled.

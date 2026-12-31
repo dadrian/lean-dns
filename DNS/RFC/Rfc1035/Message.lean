@@ -42,7 +42,7 @@ def questionOctets (question : Question) : List UInt8 :=
 
 /--
 4.1: a message as octets, without compression. The value is `none` if a section has more records than its count of 16
-bits can say.
+bits can say. The OPT record of RFC 6891 is not written: its octets are `Rfc6891.optOctets`.
 -/
 def messageOctets (message : Message) : Option (List UInt8) :=
   if h : message.Answer.length < 2 ^ 16 ∧ message.Authority.length < 2 ^ 16 ∧ message.Additional.length < 2 ^ 16 then
@@ -90,7 +90,7 @@ def IsQuestion (data : List UInt8) (start stop : Nat) (question : Question) : Pr
 
 /--
 4.1: the octets `data` are the message. Different octets can be the same message, because a program is free to use
-pointers for names or not.
+pointers for names or not. A message with an OPT record is not read.
 -/
 def IsMessage (data : List UInt8) (message : Message) : Prop :=
   ∃ (ANCOUNT NSCOUNT ARCOUNT : BitVec 16) (answer authority additional : Nat),
@@ -99,7 +99,7 @@ def IsMessage (data : List UInt8) (message : Message) : Prop :=
       message.Additional.length = ARCOUNT.toNat ∧
       IsQuestion data 12 answer message.Question ∧ IsSection data answer authority message.Answer ∧
       IsSection data authority additional message.Authority ∧
-      IsSection data additional data.length message.Additional
+      IsSection data additional data.length message.Additional ∧ message.OPT = none
 
 /-! ## The form without compression is read back -/
 
@@ -159,8 +159,8 @@ private theorem isSection_flatMap (rrs : List RR) (before after : List UInt8) :
     · simpa [Nat.add_assoc] using h₂
 
 /-- 4.1: the form of a message without compression is read as the message. -/
-theorem isMessage_messageOctets {message : Message} {data : List UInt8} (h : messageOctets message = some data) :
-    IsMessage data message := by
+theorem isMessage_messageOctets {message : Message} {data : List UInt8} (h : messageOctets message = some data)
+    (plain : message.OPT = none) : IsMessage data message := by
   unfold messageOctets at h
   split at h
   · rename_i lengths
@@ -190,7 +190,7 @@ theorem isMessage_messageOctets {message : Message} {data : List UInt8} (h : mes
       12 + (nameOctets message.Question.QNAME ++ codes).length,
       12 + (nameOctets message.Question.QNAME ++ codes ++ answer).length,
       12 + (nameOctets message.Question.QNAME ++ codes ++ answer ++ authority).length, ?_, rfl, rfl, rfl,
-      ⟨12 + (nameOctets message.Question.QNAME).length, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+      ⟨12 + (nameOctets message.Question.QNAME).length, ?_, ?_, ?_⟩, ?_, ?_, ?_, plain⟩
     · rw [hh]; simpa [hq] using h₀
     · simpa [len] using h₁
     · simp [lenc]; omega
@@ -318,8 +318,8 @@ private theorem isSection_unique {data : List UInt8} {rrs rrs' : List RR} {start
 /-- 4.1: the same octets are at most one message. -/
 theorem IsMessage.unique {data : List UInt8} {a b : Message} (h : IsMessage data a) (h' : IsMessage data b) :
     a = b := by
-  obtain ⟨_, _, _, _, _, _, h, la, lb, lc, ⟨_, n, rfl, q⟩, sa, sb, sc⟩ := h
-  obtain ⟨_, _, _, _, _, _, h', la', lb', lc', ⟨_, n', rfl, q'⟩, sa', sb', sc'⟩ := h'
+  obtain ⟨_, _, _, _, _, _, h, la, lb, lc, ⟨_, n, rfl, q⟩, sa, sb, sc, oa⟩ := h
+  obtain ⟨_, _, _, _, _, _, h', la', lb', lc', ⟨_, n', rfl, q'⟩, sa', sb', sc', ob⟩ := h'
   have e := h.inj h' (by simp [headerOctets, octets_length])
   obtain ⟨e, e₃⟩ := append_octets_inj e
   obtain ⟨e, e₂⟩ := append_octets_inj e
@@ -337,8 +337,8 @@ theorem IsMessage.unique {data : List UInt8} {a b : Message} (h : IsMessage data
   obtain ⟨rfl, ea⟩ := isSection_unique (la.trans la'.symm) sa sa'
   obtain ⟨rfl, eb⟩ := isSection_unique (lb.trans lb'.symm) sb sb'
   obtain ⟨_, ec'⟩ := isSection_unique (lc.trans lc'.symm) sc sc'
-  obtain ⟨_, ⟨_, _, _⟩, _, _, _⟩ := a
-  obtain ⟨_, ⟨_, _, _⟩, _, _, _⟩ := b
+  obtain ⟨_, ⟨_, _, _⟩, _, _, _, _⟩ := a
+  obtain ⟨_, ⟨_, _, _⟩, _, _, _, _⟩ := b
   simp_all
 
 /-! ## The size of a message -/

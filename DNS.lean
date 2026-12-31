@@ -45,6 +45,7 @@ import DNS.RFC.Rfc9619
 import DNS.Host
 import DNS.Example
 import DNS.Lookup.Names
+import DNS.Lookup.Transport
 import DNS.Lookup.Zones
 import DNS.Lookup.NameServer
 import DNS.Lookup.Response
@@ -62,4 +63,7 @@ import DNS.Lookup.Servers
 import DNS.Lookup.Liveness
 import DNS.Lookup.NameError
 import DNS.Lookup
+import DNS.RFC.Rfc7766.Requirements
+import DNS.RFC.Rfc6891.Requirements
+import DNS.RFC.Rfc7766.Examples
 import DNS.RFC.Rfc9156.Requirements
