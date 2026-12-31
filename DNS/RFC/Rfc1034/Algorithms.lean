@@ -1,6 +1,7 @@
 import DNS.RFC.Rfc2308
 import DNS.RFC.Rfc4592
 import DNS.RFC.Rfc6672
+import DNS.RFC.Rfc7766
 import DNS.RFC.Rfc9156
 
 /-!
@@ -220,6 +221,28 @@ def algorithm (zones : List Zone) (query : Message) : Message :=
       Authority := found.Authority
       Additional := found.Additional ++ more }
 
+/--
+4.3.2: the response that the name server sends to `query` over a transport. It is that of `algorithm`, with what
+two later documents add.
+
+A query with an OPT record gets a response with one, and a query without gets one without (RFC 6891, 6.1.1 and 7).
+A query whose OPT record has a version that the name server does not implement, which is any but 0, gets BADVERS
+(RFC 6891, 6.1.3).
+
+Over TCP the response is sent whole. Over UDP it is sent whole if it fits within the payload size of the query's
+OPT record, or within 512 octets for a query without one. If not, the name server sends the header with the TC flag
+set, the question and its OPT record (RFC 7766, 4; RFC 6891, 7).
+-/
+def response (zones : List Zone) (transport : Rfc7766.Transport) (query : Message) : Message :=
+  let whole : Message :=
+    match query.OPT with
+    | none => algorithm zones query
+    | some opt =>
+      if Rfc6891.IsVersion0 opt then
+        { algorithm zones query with OPT := some (Rfc6891.opt Rfc6891.responderPayload) }
+      else Rfc6891.badVersion query
+  Rfc7766.sent transport query.OPT whole
+
 end NameServer
 
 /-! ## The resolver -/
@@ -386,7 +409,8 @@ def analyze (SNAME : Name) (STYPE : TYPE) (count : Int) (query response : Messag
   -- 4d. The response does not match the query that was sent.
   if header.ID ≠ query.Header.ID ∨ header.QR = false ∨ response.Question ≠ query.Question then .bizarre
   -- 4d. A truncated response may have a part of a set of records, so nothing of it is used or cached (RFC 1035,
-  -- 7.4, and RFC 2181, 9). The resolver has no other way to ask the same server, so it goes on with the others.
+  -- 7.4, and RFC 2181, 9). Step 3 has asked again over TCP for a response that was truncated over UDP (`exchange`),
+  -- so this one is truncated over TCP too, and the resolver goes on with the other addresses.
   else if header.TC then .bizarre
   else if header.AA then
     let Answer := response.Answer.filter (·.CLASS = .IN)
@@ -441,6 +465,27 @@ def query (SNAME : Name) (STYPE : TYPE) (ID : BitVec 16) : Message where
   Answer := []
   Authority := []
   Additional := []
+
+/--
+5.3.3: how step 3 sends a query to an address and receives the response, when `carry` takes a message to an address
+over a transport and gives what comes back.
+
+The query has an OPT record, which says that the resolver takes `payload` octets over UDP (RFC 6891, 6.1.1 and
+6.2.3), and is sent over UDP. If the response is truncated, the resolver ignores it and sends the same query to the
+same address over TCP (RFC 2181, 9; RFC 7766, 5).
+
+The OPT record of the response is control information for this exchange, and is not kept (RFC 6891, 6.1.1). A
+response whose OPT record has an extended RCODE is an error of a kind that the header does not show: it is taken as
+no response.
+-/
+def exchange (payload : BitVec 16) (carry : Rfc7766.Transport → Address → Message → Option Message)
+    (address : Address) (query : Message) : Option Message :=
+  let query := { query with OPT := some (Rfc6891.opt payload) }
+  let received :=
+    match carry .UDP address query with
+    | some response => if response.Header.TC then carry .TCP address query else some response
+    | none => none
+  (received.filter fun response => response.OPT.all (·.EXTENDED_RCODE = 0)).map ({ · with OPT := none })
 
 mutual
 
@@ -569,7 +614,7 @@ end
 /--
 5.3.3: what a request for the records of type `STYPE` at `SNAME` returns, in the Internet class and from an
 empty cache. `SBELT` is the servers that the resolver knows at the start (5.3.2), and `send` gives the response
-of the name server at an address to a query, if one comes. `limit` is the initial value of the counter that
+of the name server at an address to a query, if one comes: with a network that has transports, it is `exchange`. `limit` is the initial value of the counter that
 limits the work on the request (RFC 1035, 7.1).
 -/
 def result (SBELT : List Address) (send : Address → Message → Option Message) (limit : Nat) (ids : IDs)

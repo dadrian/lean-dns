@@ -225,8 +225,9 @@ def net : Network where
     else if address = .IPv4 3 then some [aZone]
     else if address = .IPv6 4 then some [rootZone]
     else none
-  fault address _ := if address = .IPv6 4 then some (.failure .ServerFailure) else none
+  fault _ address _ := if address = .IPv6 4 then some (.failure .ServerFailure) else none
   SBELT := [.IPv4 2, .IPv4 1]
+  payload := 1232
 
 /-- Nothing is at the first address of `SBELT`. -/
 example (query : Message) : net.send (.IPv4 2) query = none := rfl
@@ -236,11 +237,11 @@ example (query : Message) :
     net.send (.IPv6 4) query = some (Rfc1035.Failure.ServerFailure.response query) := rfl
 
 theorem reachable_root : net.Reachable db rootZone :=
-  .root (a := .IPv4 1) root_mem (by decide) (by decide) ⟨⟨_, rfl, by simp⟩, fun _ => rfl⟩
+  .root (a := .IPv4 1) root_mem (by decide) (by decide) ⟨⟨_, rfl, by simp⟩, fun _ _ => rfl⟩
 
 theorem reachable_a : net.Reachable db aZone :=
   .delegated (ns := nsRR) (host := nsA) (a := .IPv4 3) reachable_root a_mem (by decide) (by decide) (by decide) rfl
-    ⟨nsA_address, by decide⟩ ⟨⟨_, rfl, by simp⟩, fun _ => rfl⟩ fun none => absurd (by decide) none
+    ⟨nsA_address, by decide⟩ ⟨⟨_, rfl, by simp⟩, fun _ _ => rfl⟩ fun none => absurd (by decide) none
 
 theorem serves : net.Serves db where
   only := by
@@ -367,8 +368,9 @@ def circle : Network where
     else if address = .IPv4 3 then some [circleA]
     else if address = .IPv4 4 then some [circleB]
     else none
-  fault _ _ := none
+  fault _ _ _ := none
   SBELT := [.IPv4 1]
+  payload := 1232
 
 /--
 A resolver that always takes the second thing it can do, which here is always to look for the address of the name

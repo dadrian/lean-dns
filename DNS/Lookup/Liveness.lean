@@ -117,7 +117,7 @@ theorem bestServers_weight {db : Database} {top : Name} {cache : CACHE} (inv : I
 theorem send_works {net : Network} {a : Address} {zone : Zone} (works : net.Works a zone) (query : Message) :
     ∃ response, net.send a query = some response := by
   obtain ⟨⟨zones, server, -⟩, fault⟩ := works
-  exact ⟨NameServer.algorithm zones query, by simp [Network.send, server, fault query]⟩
+  exact ⟨NameServer.algorithm zones query, send_of_running server fault query⟩
 
 /-! ## The addresses that gave no response -/
 
@@ -141,8 +141,7 @@ theorem not_works_of_unanswered {net : Network} {a : Address} {query : Message}
         response.Question ≠ query.Question)) = none) (zone : Zone) : ¬ net.Works a zone := by
   intro works
   obtain ⟨⟨zones, server, -⟩, fault⟩ := works
-  have sent : net.send a query = some (NameServer.algorithm zones query) := by
-    simp [Network.send, server, fault query]
+  have sent : net.send a query = some (NameServer.algorithm zones query) := send_of_running server fault query
   rw [sent] at h
   simp only [Option.filter, algorithm_matches zones query, not_false_eq_true, decide_true, ↓reduceIte] at h
   cases h
@@ -510,6 +509,7 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
                 exact full zone zone_held (child_below below labels sub zone_count) count_zone
             · rw [analyze_failure]
               refine rest_case (fun zone _ _ _ works => ?_) _ quiet
+              obtain ⟨_, _, fault⟩ := fault
               rw [works.2] at fault
               cases fault
           rw [whole_name] at sent ⊢
@@ -546,6 +546,7 @@ theorem request_dead {db : Database} {net : Network} (wf : db.WellFormed)
               exact full zone zone_held sub count_zone
           · rw [analyze_failure]
             refine rest_case (fun zone _ _ _ works => ?_) _ quiet
+            obtain ⟨_, _, fault⟩ := fault
             rw [works.2] at fault
             cases fault
 
@@ -1176,6 +1177,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
                 exact full zone zone_held (child_below above labels sub zone_count) count_zone
             · rw [analyze_failure]
               refine rest_case (fun works => ?_) _ quiet
+              obtain ⟨_, _, fault⟩ := fault
               rw [works.2] at fault
               cases fault
           rw [whole_name] at sent ⊢
@@ -1225,6 +1227,7 @@ theorem request_live {db : Database} {net : Network} (wf : db.WellFormed)
               exact full zone zone_held sub count_zone
           · rw [analyze_failure]
             refine rest_case (fun works => ?_) _ quiet
+            obtain ⟨_, _, fault⟩ := fault
             rw [works.2] at fault
             cases fault
 

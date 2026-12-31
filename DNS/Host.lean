@@ -45,6 +45,11 @@ written to do each of these, and the clause table of RFC 1034 records where that
 - The name server answers for a name below the owner of a DNAME record with that record, and the resolver follows
   it to the name that the substitution gives, from a response or from its cache (RFC 6672, 3.2 and 3.4.1). The
   name server may stop early on a long chain of aliases, and the resolver then asks for the name that it stopped at.
+- The resolver asks again over TCP when a response over UDP is truncated (RFC 2181, 9; RFC 7766, 5), and a name
+  server sends a response of any size whole over TCP. A name server that truncates a response sets the TC flag
+  whenever it leaves a record out, so that a response without the flag is whole: otherwise a referral could come
+  without a part of its glue, which the hypotheses on glue do not allow for. Both are choices of the model, which
+  the clause table of RFC 7766 records.
 
 A loop of aliases is still ruled out (`noLoop`). The counter ends a lookup that meets one, with a failure, which
 cannot be told from a limit that is too small. Circles among the names of name servers are no longer ruled out.
@@ -68,21 +73,36 @@ failure is the answer of RFC 1034, 4.3.2, from the zones that it holds.
 structure Network where
   /-- The zones that the name server at an address holds, if a name server is running at that address. -/
   server : Address → Option (List Zone)
-  /-- What goes wrong with a query sent to an address, if anything does. -/
-  fault : Address → Message → Option Fault
+  /-- What goes wrong with a query sent to an address over a transport, if anything does. -/
+  fault : Rfc7766.Transport → Address → Message → Option Fault
   /-- The servers that the resolver knows before it has asked anything: `SBELT` in RFC 1034, 5.3.2. -/
   SBELT : List Address
+  /--
+  The number of octets of the largest UDP payload that can be delivered to the resolver, which it puts in the OPT
+  record of its queries (RFC 6891, 6.2.3).
+  -/
+  payload : BitVec 16
 
 /--
-The response to a query sent to an address, if one comes. Where a name server is running and nothing goes wrong,
-it answers from its zones by the algorithm of RFC 1034, 4.3.2, and the query and the response are not lost.
+What comes back for a message sent to an address over a transport, if anything does. Where a name server is running
+and nothing goes wrong, it answers from its zones by the algorithm of RFC 1034, 4.3.2, and the query and the
+response are not lost. Over UDP the response is truncated if it does not fit (RFC 7766, 4). Over TCP it is whole,
+whatever its size.
 -/
-def Network.send (net : Network) (to : Address) (query : Message) : Option Message :=
+def Network.carry (net : Network) (transport : Rfc7766.Transport) (to : Address) (query : Message) :
+    Option Message :=
   (net.server to).bind fun zones =>
-    match net.fault to query with
-    | none => some (Rfc1034.NameServer.algorithm zones query)
+    match net.fault transport to query with
+    | none => some (Rfc1034.NameServer.response zones transport query)
     | some .silent => none
     | some (.failure code) => some (code.response query)
+
+/--
+The response to a query that the resolver sends to an address, if one comes: the resolver asks over UDP, with an OPT
+record, and again over TCP if the response is truncated (`Resolver.exchange`, of RFC 1034, 5.3.3).
+-/
+def Network.send (net : Network) (to : Address) (query : Message) : Option Message :=
+  Rfc1034.Resolver.exchange net.payload net.carry to query
 
 /--
 The addresses that a resolver finds for a host: the "host name to host address translation" of RFC 1034, 5.2.1,
@@ -204,9 +224,12 @@ structure Database.WellFormed (db : Database) : Prop where
 def Network.Holds (net : Network) (a : Address) (zone : Zone) : Prop :=
   ∃ zones, net.server a = some zones ∧ zone ∈ zones
 
-/-- The name server at `a` works for the zone: it holds the zone, and nothing goes wrong with any query. -/
+/--
+The name server at `a` works for the zone: it holds the zone, and nothing goes wrong with any query, over UDP or
+over TCP (RFC 7766, 5; RFC 9210, 3).
+-/
 def Network.Works (net : Network) (a : Address) (zone : Zone) : Prop :=
-  net.Holds a zone ∧ ∀ query, net.fault a query = none
+  net.Holds a zone ∧ ∀ transport query, net.fault transport a query = none
 
 /--
 The resolver is sure to learn `a` as an address of the name server `host`: the zones give it, and no zone that

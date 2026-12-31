@@ -205,9 +205,26 @@ structure Question where
 deriving DecidableEq, Repr
 
 /--
+The OPT pseudo-RR of a message, by the fields of its fixed part that vary. RFC 6891, 6.1.2 to 6.1.4. Its name is the
+root, its type is OPT, and it has no options here. It is not a resource record: it carries no data of the DNS, and
+is in no section of a `Message`.
+-/
+structure OPT where
+  /-- The requestor's UDP payload size, which is in the field CLASS. -/
+  payload : BitVec 16
+  /-- The upper 8 bits of the extended RCODE of 12 bits. -/
+  EXTENDED_RCODE : BitVec 8
+  /-- The implementation level of the setter. -/
+  VERSION : BitVec 8
+  /-- The DNSSEC OK bit. -/
+  DO : Bool
+deriving DecidableEq, Repr
+
+/--
 A message, which is a query or a response. RFC 1034, 3.7; RFC 1035, 4.1: the header, the question, and three
 sections of resource records. A message has one question here, where the format allows any number and says that
-the number is usually one. Its octets are in `DNS/RFC/Rfc1035/Message.lean`.
+the number is usually one. Its octets are in `DNS/RFC/Rfc1035/Message.lean`. A message may have an OPT record, which
+RFC 6891 adds.
 -/
 structure Message where
   Header : DNS.Header
@@ -218,6 +235,11 @@ structure Message where
   Authority : List RR
   /-- The records that relate to the query, and are not strictly answers for the question. -/
   Additional : List RR
+  /--
+  The OPT record, if the message has one (RFC 6891, 6.1.1). On the wire it is in the additional section, of which
+  `Additional` is the resource records.
+  -/
+  OPT : Option DNS.OPT := none
 deriving DecidableEq, Repr
 
 end DNS

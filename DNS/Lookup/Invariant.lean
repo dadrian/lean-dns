@@ -251,25 +251,6 @@ theorem Inv.servers {db : Database} {top : Name} {cache : CACHE} (inv : Inv db t
 
 /-! ## Requests keep the invariant -/
 
-/-- A response is the answer of a name server that holds zones and does not fail, or carries a failure. -/
-theorem send_cases {net : Network} {address : Address} {query response : Message}
-    (sent : net.send address query = some response) :
-    ∃ zones, net.server address = some zones ∧
-      ((net.fault address query = none ∧ response = NameServer.algorithm zones query) ∨
-        ∃ code : Rfc1035.Failure, net.fault address query = some (.failure code) ∧
-          response = code.response query) := by
-  unfold Network.send at sent
-  obtain ⟨zones, server, sent⟩ := Option.bind_eq_some_iff.1 sent
-  refine ⟨zones, server, ?_⟩
-  split at sent
-  · next none =>
-    cases sent
-    exact .inl ⟨none, rfl⟩
-  · cases sent
-  · next code fault =>
-    cases sent
-    exact .inr ⟨code, fault, rfl⟩
-
 theorem not_ns_of_type {STYPE : TYPE} (type : STYPE = .A ∨ STYPE = .AAAA) {rr : RR}
     (h : rr.TYPE = STYPE ∨ rr.TYPE = .CNAME ∨ rr.TYPE = .DNAME) : rr.TYPE ≠ .NS := by
   rcases h with h | h | h <;> rw [h] <;> rcases type with rfl | rfl <;> decide

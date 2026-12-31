@@ -244,3 +244,21 @@ name asked for.
 - The theorems on the end of a chain of CNAME records in one response (RFC 2308, 2.1 and 3, and RFC 6604, 3) are
   now stated for a name server that holds no DNAME record. With DNAME records they are open: their proof counts
   the names that an answer passes against the CNAME records of the zones.
+
+## The size of a message and TCP, since the proof
+
+A name server now truncates a response that does not fit over UDP, and the resolver asks again over TCP (RFCs 6891,
+7766 and 9210). The statement did not change, and the hypotheses changed in one place: a name server works
+(`Network.Works`) if nothing goes wrong with a query over either transport.
+
+- The proof does not look at a transport. `Network.send` is the exchange of the resolver with an address
+  (`Resolver.exchange`): a query over UDP with an OPT record, and the same query over TCP if the response is
+  truncated. `Resolver.request` and `Resolver.ask` take it as they took the network before.
+- `DNS/Lookup/Transport.lean` has the two lemmas that the rest uses. `send_cases`: what the exchange gives is the
+  answer of `NameServer.algorithm`, or a failure of the name server. `send_of_running`: a name server with which
+  nothing goes wrong gives the answer of the algorithm. They hold for every payload size of the resolver and every
+  size of a response.
+- Both rest on two choices. The name server sets the TC flag whenever it leaves a record out, so a response over
+  UDP without the flag is the whole response (`response_whole`). And a response of any size goes whole over TCP.
+  If a name server could leave glue out of a referral without the flag, as RFC 9471, 3.2, allows for sibling
+  domains, `send_cases` would be false, and `Network.Reachable` and `Database.Offers` would have to ask for more.

@@ -1,4 +1,5 @@
 import DNS.Lookup.Response
+import DNS.Lookup.Transport
 
 /-!
 # Safety of the resolver, for the proof of the lookup theorem
@@ -91,14 +92,9 @@ theorem analyze_send {db : Database} {net : Network} (wf : db.WellFormed)
     (SNAME : Name) (count : Int) (n : BitVec 16) {address : Address} {response : Message}
     (sent : net.send address (query SNAME STYPE n) = some response) :
     AnalysisOK db SNAME STYPE (analyze SNAME STYPE count (query SNAME STYPE n) response) := by
-  unfold Network.send at sent
-  obtain ⟨zones, server, sent⟩ := Option.bind_eq_some_iff.1 sent
-  split at sent
-  · cases sent
-    exact (analyze_honest wf (fun zone mem => only address zone ⟨zones, server, mem⟩) type SNAME count n).ok
-  · cases sent
-  · cases sent
-    rw [analyze_failure]
+  obtain ⟨zones, server, ⟨-, rfl⟩ | ⟨code, -, rfl⟩⟩ := send_cases sent
+  · exact (analyze_honest wf (fun zone mem => only address zone ⟨zones, server, mem⟩) type SNAME count n).ok
+  · rw [analyze_failure]
     trivial
 
 /--

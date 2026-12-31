@@ -8,15 +8,14 @@ records and zones are transcribed, with what the RFCs require of the records in 
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 741 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 774 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
 
-The size of a message and the two transports are transcribed, and not used yet: the OPT record of RFC 6891, and what a
-name server sends over UDP and over TCP by RFC 7766. The network still carries every message whole, and the resolver
-does not ask again over TCP when a response is truncated. The check warns of this, with the rows "not met" of RFCs
-7766 and 9210.
+A message has a size, and the network has two transports. A name server truncates a response that does not fit in
+what the resolver takes over UDP (RFC 6891), and the resolver then asks again over TCP (RFC 7766). The top-level
+statement did not change for this.
 
 `=` on names compares octets. The comparison of the DNS, which ignores the case of ASCII letters, is `≈`.
 
@@ -42,7 +41,10 @@ gives wrong data.
   name servers that answer by the name server's algorithm (RFC 1034, 4.3.2). The resolver counts its work down
   from `limit` and fails at zero (RFC 1035, 7.1), so `lookup` always ends and can be run. It minimises the names of
   its queries (RFC 9156): a name server is asked for one label more than the zone that it was found for, with the
-  type A, and for the whole name with the original type only after it has answered for every part.
+  type A, and for the whole name with the original type only after it has answered for every part. Each query goes
+  over UDP with an OPT record, which says how many octets the resolver takes there (`Network.payload`), and again
+  over TCP if the response is truncated (RFC 6891; RFC 7766, 5). A name server truncates a response that has more
+  octets than that, or than 512 for a query without the record. The statement holds for every payload size.
 - `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
   algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
   names that it covers (RFC 4592). An alias is by a CNAME record of the zone, or by the CNAME record that RFC 6672
@@ -55,7 +57,8 @@ gives wrong data.
   each zone that a lookup of the host needs (`Database.Needs`) the resolver can reach at least one that works. These
   are the zones on the way down to the host and to the names that it is an alias for, and `Network.Reachable` adds
   those on the way to a name server without glue. The name servers of the other zones may all be down (RFC 1123,
-  6.1.3.7). `Network.Serves` asks this of every zone, and `lookup_eq_addresses_of_serves` is the statement with it.
+  6.1.3.7). A name server works if nothing goes wrong with a query over UDP or over TCP: one that answers over UDP
+  alone does not work (RFC 9210, 3). `Network.Serves` asks this of every zone, and `lookup_eq_addresses_of_serves` is the statement with it.
 
 The hypotheses were reasoned by hand from the texts, and that they are enough is not tested. They do not contradict
 each other: [DNS/Example.lean](DNS/Example.lean) proves them of a small database with a wildcard alias and
@@ -80,8 +83,8 @@ DNS/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
       Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181,
-                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc6672, Rfc8767, Rfc9156, Rfc9471 and
-                      Rfc9520
+                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc6672, Rfc6891, Rfc7766, Rfc8767,
+                      Rfc9156, Rfc9471 and Rfc9520
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
                       (Examples.lean in Rfc4592, Rfc4697, Rfc6672, Rfc9156 and Rfc9471 is the same for those texts, and
                       in Rfc9520 it is an example of ours)
