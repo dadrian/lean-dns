@@ -313,6 +313,45 @@ theorem Chain.takeWhile {db : Database} {type : TYPE} {name : Name} {rrs : List 
       simp only [List.takeWhile_cons, keep, ↓reduceIte]
       exact .dname zone_mem mem type ih
 
+/-- The records without a DNAME record, where the query is not for the type DNAME, are among the records. -/
+theorem once_sublist (QTYPE : TYPE) (d : RR) (rrs : List RR) :
+    (if QTYPE = .DNAME then rrs else rrs.filter (· ≠ d)).Sublist rrs := by
+  split
+  · exact List.Sublist.refl _
+  · exact List.filter_sublist
+
+/--
+An answer section for a name stays one without a DNAME record, which step 3c copies once (RFC 2181, 5.5): for a
+query that is not for the type DNAME, the record is none of the data.
+-/
+theorem Chain.once {db : Database} {type : TYPE} {name : Name} {rrs : List RR} (chain : Chain db type name rrs)
+    {d : RR} (d_type : d.TYPE = .DNAME) :
+    Chain db type name (if type = .DNAME then rrs else rrs.filter (· ≠ d)) := by
+  split
+  · exact chain
+  · next other =>
+    induction chain with
+    | nil => exact .nil
+    | @data name zone rrs authority plain data =>
+      have all : rrs.filter (· ≠ d) = rrs := List.filter_eq_self.2 fun rr mem => by
+        refine decide_eq_true fun eq => other ?_
+        rw [← (data.1 rr mem).2.1, eq, d_type]
+      rw [all]
+      exact .data authority plain data
+    | @alias name rr target rest at_rr cls cname isAlias _ ih =>
+      have ne : rr ≠ d := fun eq => by
+        subst eq
+        obtain ⟨_, _, _, data⟩ := rr
+        cases data <;> simp_all [CNAME?, RR.TYPE, RDATA.TYPE]
+      simp only [List.filter_cons, ne, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+      exact .alias at_rr cls cname isAlias ih
+    | @dname name rr rest zone zone_mem mem type _ ih =>
+      by_cases eq : rr = d
+      · simp only [List.filter_cons, eq, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+        exact ih
+      · simp only [List.filter_cons, eq, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+        exact .dname zone_mem mem type ih
+
 theorem no_gives_of_dataFor_none {zone : Zone} {QNAME : Name} (sub : IsSubdomain QNAME zone.origin)
     (plain : ∀ rr, ¬ Zone.Synthesizes zone QNAME rr)
     (h : dataFor zone QNAME = none) (rr0 : RR) : ¬ Zone.Gives zone QNAME rr0 := by
@@ -522,12 +561,13 @@ theorem search_spec {db : Database} (wf : db.WellFormed) {zones : List Zone}
             simp only [type, ↓reduceIte]
             split
             · refine .inr (.inr (.inl ⟨rfl, by simp, [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
-                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain.takeWhile _ ?_⟩))
-              intro a b same_name same_type
-              simp only [same_type, equiv_iff.1 same_name, equiv_iff]
+                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias,
+                (ih'.chain.takeWhile _ ?_).once d_type⟩))
+              intro a b same_name _
+              simp only [equiv_iff.1 same_name, equiv_iff]
             · exact .inr (.inr (.inl ⟨rfl, fun error => ⟨target, isAlias, ih'.missing error⟩,
                 [dname], Rfc6672.synthesize dname QNAME target, target, _, rfl,
-                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain⟩))
+                pre, Setoid.refl _, internet dname d_mem, rfl, isAlias, ih'.chain.once d_type⟩))
         next redirection =>
         have plain := not_synthesizes_of_redirection (wf.zone _ (held zone mem)) (wf.below _ (held zone mem))
           redirection
@@ -616,13 +656,15 @@ theorem search_aliasOnce (zones : List Zone) {QTYPE : TYPE} (type : QTYPE ≠ .C
           | some target =>
             simp only [type, ↓reduceIte]
             split
-            · refine first d_type (.cons (fun b mem _ at_name => ?_) ((ih _).sublist (List.takeWhile_sublist _)))
-              have := of_mem_takeWhile (p := fun rr : RR =>
-                decide (¬ (rr.NAME ≈ QNAME ∨ (rr.TYPE = .DNAME ∧ rr.NAME ≈ dname.NAME)))) mem
-              exact of_decide_eq_true this (.inl at_name)
+            · refine first d_type (.cons (fun b mem _ at_name => ?_)
+                ((ih _).sublist ((once_sublist QTYPE dname _).trans (List.takeWhile_sublist _))))
+              have := of_mem_takeWhile (p := fun rr : RR => decide (¬ rr.NAME ≈ QNAME))
+                ((once_sublist QTYPE dname _).subset mem)
+              exact of_decide_eq_true this at_name
             · next never =>
               exact first d_type (.cons (fun b mem _ at_name =>
-                never (List.any_eq_true.2 ⟨b, mem, decide_eq_true (.inl at_name)⟩)) (ih _))
+                never (List.any_eq_true.2 ⟨b, (once_sublist QTYPE dname _).subset mem, decide_eq_true at_name⟩))
+                ((ih _).sublist (once_sublist QTYPE dname _)))
         generalize ite (Zone.Exists _ QNAME) _ _ = data
         cases data with
         | none => exact .nil

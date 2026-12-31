@@ -187,7 +187,7 @@ theorem Database.WellFormed.aliasDepth {db : Database} (wf : db.WellFormed) (nam
 The answer section that steps 2 to 4 build: nothing, or the records of a type among those that steps 3a and 3c
 take in a zone, or a CNAME record among them, alone or followed by the answer section for its target, or by
 its beginning if the aliases form a loop, or a DNAME record of a zone, alone or with the CNAME record synthesized
-from it, which the answer section for the target or its beginning may follow.
+from it, which records of the answer section for the target may follow.
 -/
 theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME : Name) :
     (search zones QTYPE .IN aliases QNAME).Answer = [] ∨
@@ -201,7 +201,7 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME 
       ((search zones QTYPE .IN aliases QNAME).Answer = [dname] ∨
         ∃ target, Rfc6672.redirected QNAME dname = some target ∧
           ((search zones QTYPE .IN aliases QNAME).Answer = [dname, Rfc6672.synthesize dname QNAME target] ∨
-            ∃ less, aliases = less + 1 ∧ ∃ kept, kept <+: (search zones QTYPE .IN less target).Answer ∧
+            ∃ less, aliases = less + 1 ∧ ∃ kept, kept.Sublist (search zones QTYPE .IN less target).Answer ∧
               (search zones QTYPE .IN aliases QNAME).Answer =
                 dname :: Rfc6672.synthesize dname QNAME target :: kept)) := by
   generalize result_eq : search zones QTYPE .IN aliases QNAME = result
@@ -226,9 +226,9 @@ theorem search_answer (zones : List Zone) (QTYPE : TYPE) (aliases : Nat) (QNAME 
             exact .inl rfl
           · split at result_eq
             · subst result_eq
-              exact .inr ⟨less, rfl, _, List.takeWhile_prefix _, rfl⟩
+              exact .inr ⟨less, rfl, _, (once_sublist QTYPE dname _).trans (List.takeWhile_sublist _), rfl⟩
             · subst result_eq
-              exact .inr ⟨less, rfl, _, List.prefix_refl _, rfl⟩
+              exact .inr ⟨less, rfl, _, once_sublist QTYPE dname _, rfl⟩
         · next target eq =>
           subst result_eq
           exact .inr ⟨target, eq, .inl rfl⟩

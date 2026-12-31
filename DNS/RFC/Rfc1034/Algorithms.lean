@@ -151,13 +151,15 @@ def search (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat) (
           if QTYPE = .CNAME then { authoritative := true, Answer := [dname, alias] }
           else
             let rest := search zones QTYPE QCLASS aliases target
-            -- The rest comes back to this name, or to this DNAME record: the answer ends before that.
-            let again := fun (rr : RR) => rr.NAME ≈ QNAME ∨ (rr.TYPE = .DNAME ∧ rr.NAME ≈ dname.NAME)
-            if rest.Answer.any fun rr => again rr then
+            -- The rest may use this DNAME record again, for another name. The record is copied once (RFC 2181,
+            -- 5.5), unless the rest ends with it as the answer to a query for the type DNAME.
+            let once := fun (rrs : List RR) => if QTYPE = .DNAME then rrs else rrs.filter (· ≠ dname)
+            -- A loop of aliases: the rest comes back to this name, and the answer ends before that.
+            if rest.Answer.any fun rr => rr.NAME ≈ QNAME then
               { authoritative := true
-                Answer := dname :: alias :: rest.Answer.takeWhile fun rr => ¬ again rr }
+                Answer := dname :: alias :: once (rest.Answer.takeWhile fun rr => ¬ rr.NAME ≈ QNAME) }
             -- The RCODE is that of the last round (RFC 6604, 3).
-            else { rest with authoritative := true, Answer := dname :: alias :: rest.Answer }
+            else { rest with authoritative := true, Answer := dname :: alias :: once rest.Answer }
         | some target, 0 => { authoritative := true, Answer := [dname, Rfc6672.synthesize dname QNAME target] }
       | none =>
       let data : Option (List RR) :=
