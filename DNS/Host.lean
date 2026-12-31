@@ -42,6 +42,9 @@ written to do each of these, and the clause table of RFC 1034 records where that
 - The resolver, which asks a name server for a part of the name first (RFC 9156), keeps that name server in SLIST
   after an answer for the part, and asks for the whole name in the end. It takes a delegation from the response to
   any of these queries.
+- The name server answers for a name below the owner of a DNAME record with that record, and the resolver follows
+  it to the name that the substitution gives, from a response or from its cache (RFC 6672, 3.2 and 3.4.1). The
+  name server may stop early on a long chain of aliases, and the resolver then asks for the name that it stopped at.
 
 A loop of aliases is still ruled out (`noLoop`). The counter ends a lookup that meets one, with a failure, which
 cannot be told from a limit that is too small. Circles among the names of name servers are no longer ruled out.
@@ -101,11 +104,26 @@ structure Database where
   zones : List Zone
 
 /--
-The zone has `rr` to answer for `name`: the record is at the name (RFC 1034, 4.3.2, step 3a), or the name does not
+The zone holds `rr` to answer for `name`: the record is at the name (RFC 1034, 4.3.2, step 3a), or the name does not
 exist and the record is at its source of synthesis (step 3c; RFC 4592, 3.3.1).
 -/
-def Zone.Gives (zone : Zone) (name : Name) (rr : RR) : Prop :=
+def Zone.Holds (zone : Zone) (name : Name) (rr : RR) : Prop :=
   rr ∈ zone.RRs ∧ (rr.NAME ≈ name ∨ ¬ Zone.Exists zone name ∧ Zone.IsSourceOfSynthesis zone name rr.NAME)
+
+/--
+`rr` is a CNAME record that is synthesized for `name` from a DNAME record of the zone (RFC 6672, 3.1): the name is
+below the owner of the DNAME record, and the canonical name is the name with the target in the place of that owner.
+The owner of `rr` is the name in any case of its letters, and the canonical name keeps the case of that owner.
+-/
+def Zone.Synthesizes (zone : Zone) (name : Name) (rr : RR) : Prop :=
+  rr.NAME ≈ name ∧ ∃ dname ∈ zone.RRs, Rfc6672.synthesized dname rr.NAME = some rr
+
+/--
+The zone has `rr` to answer for `name`: it holds the record for the name, or the record is the CNAME record that is
+synthesized for the name from a DNAME record of the zone.
+-/
+def Zone.Gives (zone : Zone) (name : Name) (rr : RR) : Prop :=
+  Zone.Holds zone name rr ∨ Zone.Synthesizes zone name rr
 
 /-- The zones met on the way down the delegations from the root towards `name`. -/
 inductive Database.Reaches (db : Database) (name : Name) : Zone → Prop
@@ -117,7 +135,10 @@ inductive Database.Reaches (db : Database) (name : Name) : Zone → Prop
 def Database.IsAuthority (db : Database) (name : Name) (zone : Zone) : Prop :=
   db.Reaches name zone ∧ Zone.IsAuthoritativeFor zone name
 
-/-- `name` is an alias for `target`: the zone that is authoritative for it gives a CNAME record. -/
+/--
+`name` is an alias for `target`: the zone that is authoritative for it gives a CNAME record, which is one that it
+holds or one that is synthesized from a DNAME record above the name (RFC 6672).
+-/
 def Database.IsAlias (db : Database) (name target : Name) : Prop :=
   ∃ zone rr, db.IsAuthority name zone ∧ zone.Gives name rr ∧ rr.RDATA = .CNAME target
 
@@ -126,10 +147,12 @@ The zones give `a` as an address of `host`. This is stated on the data alone, wi
 algorithm:
 
 - the root zone is followed down its delegations to the zone that is authoritative for a name;
-- while that zone gives a CNAME record for the name, the canonical name takes the name's place;
+- while that zone gives a CNAME record for the name, the canonical name takes the name's place. The zone gives
+  one for each name below the owner of a DNAME record (RFC 6672);
 - the zone that is authoritative for the name reached gives an A or AAAA record with the address `a`.
 
-A wildcard gives its records to the names that it covers. A name on a circle of aliases has no address.
+A wildcard gives its records to the names that it covers. A name on a circle of aliases has no address, and
+neither has a name that a DNAME record would make too long.
 -/
 inductive Database.HasAddress (db : Database) : Name → Address → Prop
   | address {host a zone rr} : db.IsAuthority host zone → zone.Gives host rr → rr.address? = some a →
@@ -153,7 +176,11 @@ structure Database.WellFormed (db : Database) : Prop where
   zone : ∀ zone ∈ db.zones, Zone.WellFormed zone
   /-- RFC 1034, 3.6.2; RFC 2181, 10.1: a CNAME record is alone at its name. -/
   cname : ∀ zone ∈ db.zones, CNAMEIsAlone zone.RRs
-  /-- RFC 2181, 10.3: the name of a name server is not an alias. -/
+  /-- RFC 6672, 2.4: no record is below the owner of a DNAME record. -/
+  below : ∀ zone ∈ db.zones, Rfc6672.NothingBelow zone.RRs
+  /-- RFC 6672, 2.4: a name has at most one DNAME record. -/
+  dname : ∀ zone ∈ db.zones, Rfc6672.DNAMEIsSingle zone.RRs
+  /-- RFC 2181, 10.3; RFC 6672, 5.1: the name of a name server is not an alias, by a CNAME or by a DNAME record. -/
   server : ∀ zone ∈ db.zones, ∀ ns ∈ zone.RRs, ∀ host, ns.RDATA = .NS host →
     ¬ ∃ target, db.IsAlias host target
   /-- RFC 4592, 4.2: no wildcard domain name owns an NS record, whose meaning is poorly defined. -/

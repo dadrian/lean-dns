@@ -68,6 +68,40 @@ private theorem cname?_name (rr : RR) (name : Name) : CNAME? { rr with NAME := n
 private theorem type_of_cname {rr : RR} {target : Name} (h : rr.RDATA = .CNAME target) : rr.TYPE = .CNAME := by
   simp [RR.TYPE, h, RDATA.TYPE]
 
+private theorem mem_of_nearestZone {zones QCLASS QNAME zone} (h : nearestZone zones QCLASS QNAME = some zone) :
+    zone ∈ zones ∧ zone.CLASS = QCLASS := by
+  obtain ⟨_, _, h⟩ := List.exists_of_findSome?_eq_some h
+  have := List.find?_some h
+  simp only [decide_eq_true_eq] at this
+  exact ⟨List.mem_of_find?_eq_some h, this.1⟩
+
+/--
+The name server holds no DNAME record. The theorems of this file follow the CNAME records of an answer through the
+zones, and are proved for such name servers alone: with DNAME records (RFC 6672), the names that an answer passes
+are not bounded by the number of records.
+-/
+private class NoDNAME (zones : List Zone) : Prop where
+  out : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME
+
+private theorem redirection_none {zones : List Zone} [plain : NoDNAME zones] {zone : Zone} (mem : zone ∈ zones)
+    (QNAME : Name) : redirection zone QNAME = none := by
+  cases h : redirection zone QNAME with
+  | none => rfl
+  | some dname =>
+    unfold redirection at h
+    split at h
+    · cases h
+    · obtain ⟨encloser, -, h⟩ := Option.bind_eq_some_iff.1 h
+      have := List.find?_some h
+      simp only [decide_eq_true_eq] at this
+      exact absurd this.1 (plain.out zone mem dname (List.mem_of_find?_eq_some h))
+
+private theorem countP_le_aliasLimit (zones : List Zone) :
+    (zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME) ≤ aliasLimit zones :=
+  List.countP_mono_left fun rr _ h => by
+    simp only [decide_eq_true_eq] at h ⊢
+    exact .inl h
+
 /-- What one round of the search gives. -/
 private inductive Round (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (aliases : Nat)
     (QNAME : Name) (found : Found) : Prop
@@ -98,7 +132,7 @@ private inductive Round (zones : List Zone) (QTYPE : TYPE) (QCLASS : CLASS) (ali
       found.Answer = alias :: (search zones QTYPE QCLASS n target).Answer.takeWhile (fun rr => ¬ rr.NAME ≈ alias.NAME) →
       found.Authority = [] → found.nameError = false → Round ..
 
-private theorem round (zones QTYPE QCLASS aliases QNAME) :
+private theorem round (zones QTYPE QCLASS aliases QNAME) [NoDNAME zones] :
     Round zones QTYPE QCLASS aliases QNAME (search zones QTYPE QCLASS aliases QNAME) := by
   unfold search
   split
@@ -110,6 +144,7 @@ private theorem round (zones QTYPE QCLASS aliases QNAME) :
       exact .referral zone cut nearest is_cut (by simp [alias?, nearest, is_cut]) rfl rfl rfl
     case h_2 no_cut =>
       have no_cut : cut? zone QNAME = none := no_cut
+      rw [redirection_none (mem_of_nearestZone nearest).1 QNAME]
       change Round _ _ _ _ _ (match nodeData zone QNAME with | none => _ | some data => _)
       have found : alias? zones QTYPE QCLASS QNAME = if QTYPE = .CNAME then none else
           (nodeData zone QNAME).bind (·.find? (·.TYPE = .CNAME)) := by
@@ -252,7 +287,7 @@ private theorem alias?_spec {zones QTYPE QCLASS QNAME alias} (h : alias? zones Q
     · cases node
 
 /-- The CNAME records of the answer are those that the search followed, except for the QTYPE CNAME. -/
-private theorem answer_alias {zones QTYPE QCLASS} (type : QTYPE ≠ .CNAME) :
+private theorem answer_alias {zones QTYPE QCLASS} [NoDNAME zones] (type : QTYPE ≠ .CNAME) :
     ∀ (n QNAME), ∀ rr ∈ (search zones QTYPE QCLASS n QNAME).Answer, rr.TYPE = .CNAME →
       ∃ name, alias? zones QTYPE QCLASS name = some rr := by
   intro n
@@ -375,13 +410,6 @@ end
 
 /-! ## The negative answers -/
 
-private theorem mem_of_nearestZone {zones QCLASS QNAME zone} (h : nearestZone zones QCLASS QNAME = some zone) :
-    zone ∈ zones ∧ zone.CLASS = QCLASS := by
-  obtain ⟨_, _, h⟩ := List.exists_of_findSome?_eq_some h
-  have := List.find?_some h
-  simp only [decide_eq_true_eq] at this
-  exact ⟨List.mem_of_find?_eq_some h, this.1⟩
-
 private theorem class_of_nodeData {zone QNAME data} (h : nodeData zone QNAME = some data)
     (wf : ∀ rr ∈ zone.RRs, rr.CLASS = zone.CLASS) : ∀ rr ∈ data, rr.CLASS = zone.CLASS := by
   intro rr mem
@@ -460,7 +488,7 @@ private theorem of_mem_takeWhile {α} {p : α → Bool} {w : α} : ∀ {l : List
       · exact of_mem_takeWhile mem
 
 section
-variable {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
+variable {zones : List Zone} [NoDNAME zones] {QTYPE : TYPE} {QCLASS : CLASS}
 
 /--
 If the answer of a search has a record at `x`, the name of the search is `x`, or the answer has a CNAME record at
@@ -613,7 +641,7 @@ private theorem loop_reach {alias : RR} {target QNAME : Name} {n : Nat}
 end
 
 /-- A search that finds no data ends in a negative answer, unless it was cut off in a chain of aliases. -/
-private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS}
+private theorem search_noData {zones : List Zone} [NoDNAME zones] {QTYPE : TYPE} {QCLASS : CLASS}
     (wf : ∀ zone ∈ zones, Zone.WellFormed zone) {answer : List RR}
     (followed : ∀ rr ∈ answer, rr.TYPE = .CNAME → ∃ name, alias? zones QTYPE QCLASS name = some rr)
     {name : Name} {zone : Zone} (nearest : nearestZone zones QCLASS name = some zone) :
@@ -719,7 +747,7 @@ private theorem search_noData {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS
 A search that ends in a name error ends at the QNAME of RFC 2308, the name at the end of the CNAME records, with
 the SOA record of the zone that is the nearest ancestor to it.
 -/
-private theorem search_nameError {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS} {answer : List RR}
+private theorem search_nameError {zones : List Zone} [NoDNAME zones] {QTYPE : TYPE} {QCLASS : CLASS} {answer : List RR}
     (followed : ∀ rr ∈ answer, rr.TYPE = .CNAME → ∃ name, alias? zones QTYPE QCLASS name = some rr)
     {name : Name} :
     ∀ (n QNAME), (∀ rr ∈ (search zones QTYPE QCLASS n QNAME).Answer, rr ∈ answer) →
@@ -768,7 +796,7 @@ private theorem search_nameError {zones : List Zone} {QTYPE : TYPE} {QCLASS : CL
       exact ih target (fun rr mem => sub rr (by simp [mem])) rest error
 
 /-- Where the search follows no alias, a name error does not depend on the number of aliases that it may follow. -/
-private theorem nameError_of_no_alias {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS} {QNAME : Name}
+private theorem nameError_of_no_alias {zones : List Zone} [NoDNAME zones] {QTYPE : TYPE} {QCLASS : CLASS} {QNAME : Name}
     (no_alias : alias? zones QTYPE QCLASS QNAME = none) (n : Nat) :
     (search zones QTYPE QCLASS n QNAME).nameError = true ↔
       ∃ zone, nearestZone zones QCLASS QNAME = some zone ∧ cut? zone QNAME = none ∧ nodeData zone QNAME = none := by
@@ -785,7 +813,7 @@ private theorem nameError_of_no_alias {zones : List Zone} {QTYPE : TYPE} {QCLASS
 The search sets a name error exactly when a search from the QNAME of RFC 2308, the name at the end of the CNAME
 records, sets one, unless it was cut off in a chain of aliases.
 -/
-private theorem search_error {zones : List Zone} {QTYPE : TYPE} {QCLASS : CLASS} {answer : List RR}
+private theorem search_error {zones : List Zone} [NoDNAME zones] {QTYPE : TYPE} {QCLASS : CLASS} {answer : List RR}
     (followed : ∀ rr ∈ answer, rr.TYPE = .CNAME → ∃ name, alias? zones QTYPE QCLASS name = some rr)
     {name : Name} (k : Nat) :
     ∀ (n QNAME), (∀ rr ∈ (search zones QTYPE QCLASS n QNAME).Answer, rr ∈ answer) → IsQNAME answer QNAME name →
@@ -874,7 +902,7 @@ private theorem nearestZone_of_held {zones : List Zone} {QCLASS : CLASS} {name :
   exact List.find?_isSome.2 ⟨zone, mem, by simpa [cls] using (show zone.origin ≈ x from eq.symm)⟩
 
 /-- The CNAME records in the answer of the name server are those that its search followed. -/
-private theorem followed_of_algorithm {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.WellFormed zone)
+private theorem followed_of_algorithm {zones : List Zone} [NoDNAME zones] (wf : ∀ zone ∈ zones, Zone.WellFormed zone)
     {QTYPE : TYPE} {QCLASS : CLASS} (n : Nat) (QNAME : Name)
     (empty : QTYPE = .CNAME → ¬ ∃ rr ∈ (search zones QTYPE QCLASS n QNAME).Answer, rr.TYPE = QTYPE ∧ rr.CLASS = QCLASS) :
     ∀ rr ∈ (search zones QTYPE QCLASS n QNAME).Answer, rr.TYPE = .CNAME →
@@ -898,7 +926,7 @@ private theorem followed_of_algorithm {zones : List Zone} (wf : ∀ zone ∈ zon
   · exact answer_alias type _ _
 
 /-- A search for the type CNAME follows no alias, so a name error is for its own name and has an empty answer. -/
-private theorem search_nameError_cname {zones : List Zone} {QCLASS : CLASS} {n : Nat} {QNAME : Name}
+private theorem search_nameError_cname {zones : List Zone} [NoDNAME zones] {QCLASS : CLASS} {n : Nat} {QNAME : Name}
     (error : (search zones .CNAME QCLASS n QNAME).nameError = true) :
     (search zones .CNAME QCLASS n QNAME).Answer = [] := by
   have no_alias : alias? zones .CNAME QCLASS QNAME = none := by simp [alias?]
@@ -914,23 +942,31 @@ private theorem search_nameError_cname {zones : List Zone} {QCLASS : CLASS} {n :
 2.1: the response of the name server is a name error exactly when its response to the same question for the QNAME
 of the text is one: the name at the end of the CNAME records in the answer, which the example of the text shows
 with the RCODE NXDOMAIN (RFC 6604, 3, requires this). A query for the type CNAME follows no CNAME record, so it is
-left out. A loop of CNAME records has no QNAME at its end, so `chain` leaves it out.
+left out. A loop of CNAME records has no QNAME at its end, so `chain` leaves it out. `plain` says that the name
+server holds no DNAME record: for answers with DNAME records (RFC 6672, 3.1) this is not proved.
 -/
-theorem nameError_iff_QNAME {zones : List Zone} (query : Message) (type : query.Question.QTYPE ≠ .CNAME)
+theorem nameError_iff_QNAME {zones : List Zone} (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME)
+    (query : Message) (type : query.Question.QTYPE ≠ .CNAME)
     {name : Name} (chain : IsQNAME (algorithm zones query).Answer query.Question.QNAME name) :
     IsNameError (algorithm zones query) ↔
       IsNameError (algorithm zones { query with Question := { query.Question with QNAME := name } }) := by
+  haveI : NoDNAME zones := ⟨plain⟩
+  have key : ∀ found : Found, (if found.nameError = true then RCODE.NameError
+      else if found.tooLong = true then RCODE.YXDomain else RCODE.NoError) = RCODE.NameError ↔
+      found.nameError = true := by
+    intro found
+    cases found.nameError <;> cases found.tooLong <;> simp
   unfold IsNameError
   unfold algorithm at chain ⊢
   by_cases opcode : query.Header.OPCODE = .QUERY
   · simp only [opcode, ne_eq, not_true_eq_false, ↓reduceIte, true_and] at chain ⊢
     have followed := answer_alias (zones := zones) (QCLASS := query.Question.QCLASS) type
-      ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) query.Question.QNAME
-    rcases search_error followed ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME)) _ _ (fun _ => id) chain with
+      (aliasLimit zones) query.Question.QNAME
+    rcases search_error followed (aliasLimit zones) _ _ (fun _ => id) chain with
       same | cut_off
-    · rw [same]
+    · rw [key, key, same]
     · obtain ⟨none, m, reached, before⟩ := reach_of_isQNAME followed chain
-      obtain ⟨x, at_x, continues⟩ := cut_off m (length_le none reached before)
+      obtain ⟨x, at_x, continues⟩ := cut_off m (Nat.le_trans (length_le none reached before) (countP_le_aliasLimit zones))
       rw [reached] at at_x
       cases at_x
       exact absurd continues none
@@ -939,11 +975,14 @@ theorem nameError_iff_QNAME {zones : List Zone} (query : Message) (type : query.
 /--
 3: a name error from the name server carries the SOA record of the zone in which the name does not exist. The name
 is the QNAME of the text: the one in the question or, if the answer has CNAME records, the name at their end
-(2.1, and RFC 6604, 3).
+(2.1, and RFC 6604, 3). `plain` says that the name server holds no DNAME record: for answers with DNAME records
+(RFC 6672, 3.1) this is not proved.
 -/
-theorem nameError_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.WellFormed zone) (query : Message)
+theorem nameError_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.WellFormed zone)
+    (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME) (query : Message)
     {name : Name} (negative : Denies (algorithm zones query) name) :
     CarriesSOA zones (algorithm zones query) name := by
+  haveI : NoDNAME zones := ⟨plain⟩
   obtain ⟨⟨_, code⟩, chain⟩ := negative
   unfold algorithm at code chain ⊢
   split at code
@@ -953,7 +992,7 @@ theorem nameError_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.
   simp only at code
   split at code
   · rename_i error
-    have followed := followed_of_algorithm wf ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
+    have followed := followed_of_algorithm wf (aliasLimit zones)
       query.Question.QNAME (QTYPE := query.Question.QTYPE) (QCLASS := query.Question.QCLASS) (by
         intro type ⟨rr, mem, _⟩
         rw [type] at error mem
@@ -961,7 +1000,7 @@ theorem nameError_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.
         cases mem)
     obtain ⟨zone, nearest, authority⟩ := search_nameError followed _ _ (fun _ => id) chain error
     exact carriesSOA wf nearest authority
-  · cases code
+  · split at code <;> cases code
 
 /--
 3: a response of the name server which indicates that no data of the type exists (NODATA) carries the SOA record of the
@@ -969,13 +1008,16 @@ zone, if the name server holds a zone at or above `name`, the QNAME at the end o
 
 Without that condition, the CNAME records lead out of every zone that the name server holds. It is not an authority
 for the name there, so the text requires nothing, and the response has no SOA record. A loop of CNAME records has no
-QNAME at its end, so `chain` leaves it out.
+QNAME at its end, so `chain` leaves it out. `plain` says that the name server holds no DNAME record: for answers
+with DNAME records (RFC 6672, 3.1) this is not proved.
 -/
-theorem noData_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.WellFormed zone) (query : Message)
+theorem noData_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.WellFormed zone)
+    (plain : ∀ zone ∈ zones, ∀ rr ∈ zone.RRs, rr.TYPE ≠ .DNAME) (query : Message)
     (negative : IsNoData (algorithm zones query)) {name : Name}
     (chain : IsQNAME (algorithm zones query).Answer query.Question.QNAME name)
     (held : ∃ zone ∈ zones, zone.CLASS = query.Question.QCLASS ∧ IsSubdomain name zone.origin) :
     CarriesSOA zones (algorithm zones query) name := by
+  haveI : NoDNAME zones := ⟨plain⟩
   obtain ⟨zone, nearest⟩ := nearestZone_of_held held
   obtain ⟨⟨_, code, empty⟩, form⟩ := negative
   unfold InAuthority at form
@@ -986,12 +1028,12 @@ theorem noData_carriesSOA {zones : List Zone} (wf : ∀ zone ∈ zones, Zone.Wel
   simp only [opcode, ite_false] at empty form chain ⊢
   refine carriesSOA wf nearest ?_
   simp only
-  have followed := followed_of_algorithm wf ((zones.flatMap (·.RRs)).countP (·.TYPE = .CNAME))
+  have followed := followed_of_algorithm wf (aliasLimit zones)
     query.Question.QNAME (QTYPE := query.Question.QTYPE) (QCLASS := query.Question.QCLASS) (fun _ => empty)
   rcases search_noData wf followed nearest _ _ (fun _ => id) chain empty form with done | cut_off
   · exact done
   · obtain ⟨none, m, reached, before⟩ := reach_of_isQNAME followed chain
-    obtain ⟨x, at_x, continues⟩ := cut_off m (length_le none reached before)
+    obtain ⟨x, at_x, continues⟩ := cut_off m (Nat.le_trans (length_le none reached before) (countP_le_aliasLimit zones))
     rw [reached] at at_x
     cases at_x
     exact absurd continues none

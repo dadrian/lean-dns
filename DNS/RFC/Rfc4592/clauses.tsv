@@ -25,19 +25,19 @@ clause	kind	leanNames	departure	amendedBy	amends
 3.3.1	defined	Zone.IsClosestEncloser Zone.IsSourceOfSynthesis	The closest encloser is given as the existing name at or above the query name that is below every other such name, which is the one that matches the most labels. That the source of synthesis exists is not part of its definition here: if it does not exist, no record is at it.		Rfc1034:4.3.2 Rfc1034:4.3.3
 3.3.2	defined	Examples.chart	
 3.3.2	proved	Examples.chart_correct	"No source" is stated as a source of synthesis that does not exist, as in 3.3.1.
-3.3.3	required	wildcard_cname	Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The theorem is for a QNAME that does not exist in the zone of step 2, which is authoritative for it. The rest of the answer section is what the search finds for the canonical name, with one alias less to follow, or the beginning of that if the aliases form a loop (RFC 2181, 5.5). If the zone has several CNAME records at the source of synthesis, which RFC 1034, 3.6.2, rules out, the first is taken.		Rfc1034:4.3.2
+3.3.3	required	wildcard_cname	Part c of Rfc1034.NameServer.search follows a CNAME record at the source of synthesis, with QNAME as its owner, as part a does. The theorem is for a QNAME that does not exist in the zone of step 2, which is authoritative for it. The last label matched has no DNAME record, which step 3c would take first (RFC 6672, 3.2). The rest of the answer section is what the search finds for the canonical name, with one alias less to follow, or the beginning of that if the aliases form a loop (RFC 2181, 5.5). If the zone has several CNAME records at the source of synthesis, which RFC 1034, 3.6.2, rules out, the first is taken.		Rfc1034:4.3.2
 4	guidance		
 4.1	defined	Examples.wildcardZone	The example has an A record where the text has TXT.
 4.1	proved	not_isSourceOfSynthesis_origin Examples.wildcardZone_answers	The SOA record is at the origin of its zone by RFC 1034, 4.2.1.
 4.2	elsewhere		DNS/Host.lean requires that no wildcard domain name owns an NS record (Database.WellFormed).
 4.2.1	guidance		
 4.3	elsewhere		3.3.3.
-4.4	omitted		DNAME records are outside the scope: see TYPE.
+4.4	guidance		The text discourages a DNAME record at a wildcard domain name and specifies nothing. Such a record is not ruled out: the name server expands it as it does other data (3.3.3), with the QNAME as its owner, and it is no instruction for the QNAME itself. See RFC 6672, 3.3.	Rfc6672:3.3
 4.5	omitted		SRV records are outside the scope: see TYPE.
 4.6	omitted		DNSSEC is outside the scope.
 4.7	omitted		DNSSEC is outside the scope.
 4.8	omitted		DNSSEC is outside the scope.
-4.9	required	emptyNonTerminal_noData	Part c of Rfc1034.NameServer.search takes the records at the source of synthesis if it exists, so an empty non-terminal there gives an empty answer without a name error.
+4.9	required	emptyNonTerminal_noData	Said for a QNAME whose last label matched has no DNAME record, which step 3c takes first (RFC 6672, 3.2). Part c of Rfc1034.NameServer.search takes the records at the source of synthesis if it exists, so an empty non-terminal there gives an empty answer without a name error.
 5	guidance		
 6	guidance		
 6.1	guidance		

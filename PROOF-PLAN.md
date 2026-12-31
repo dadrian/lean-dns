@@ -27,7 +27,7 @@ The statement has two halves, which are proved apart.
   which one is in the domain of the other, the upper one has a cut above the lower one. So every zone above a
   name is on the way to it (`WellFormed.reaches`), and a name has at most one authoritative zone
   (`WellFormed.authority_unique`).
-- A name is an alias for at most one name (`alias_unique`), an alias has the addresses of its canonical name
+- A name is an alias for at most one name, up to the case of its letters (`alias_unique`), an alias has the addresses of its canonical name
   (`hasAddress_of_alias`), and a name that is no alias has the addresses in the records that its authoritative
   zone gives (`hasAddress_iff_gives`).
 - `HasAddress`, `IsAlias`, `IsAuthority` and `Zone.Gives` do not depend on the case of the name.
@@ -84,7 +84,7 @@ zone by zone, all the addresses that the name server has for their name servers;
 exactly when the cut is closer than SLIST (`analyze_algorithm`). The records of an answer are records of the zones,
 with their owners or with a name that a request can be for (`search_universe`), which makes the cache finite. The
 answer for a name that is no alias is no longer than the zones (`search_plain`). An alias chain is no longer than
-the number of CNAME records (`WellFormed.aliasDepth`, from `noLoop` by pigeonhole).
+the number of names (`WellFormed.aliasDepth`, from `noLoop` by pigeonhole).
 
 The invariant on the cache (`Invariant.lean`), `Inv`: the answers are true and none is an NS record; no record is
 there twice, and each is one that the zones can give; an NS record among the delegations is one of a cut of a zone,
@@ -215,3 +215,32 @@ has no data. `request_noName` is a second safety induction: a request for
 such a name returns no records, since step 4 takes none from an honest response (`analyze_noName`, from
 `search_spec` and `search_noName`) and the cache has none. With `algorithm_live` the request does not fail, so
 its result is the name error (`result_nameError`).
+
+## DNAME, since the proof
+
+RFC 6672 adds a second kind of alias. `Zone.Gives` has two forms: a record that the zone holds for the name
+(`Zone.Holds`, the old definition), or the CNAME record that is synthesized for the name from a DNAME record of the
+zone (`Zone.Synthesizes`). So `IsAlias`, `HasAddress`, `Needs` and the top-level statement keep their words, and
+the theorem now covers aliases through DNAME records. `Database.WellFormed` has two new conditions, from RFC 6672,
+2.4: no record is below the owner of a DNAME record, and a name owns at most one. With them a name gets at most
+one alias (`alias_unique`), now up to the case of its letters, since the synthesized name keeps the case of the
+name asked for.
+
+- `search_spec` has a fifth case, a name that a DNAME record would make too long, for which the zones give nothing,
+  and its alias case allows DNAME records before the CNAME record (`Spec`, `Chain.dname`).
+- The cache invariant has a third form of record: a DNAME record of a zone of the database. Step 1 of the
+  resolver makes the substitution from such a record, and `cache_alias` shows that the result is an alias of the
+  database (`WellFormed.isAlias_of_redirected`).
+- A chain of aliases through DNAME records is not bounded by the number of records: one DNAME record gives an
+  alias to every name below its owner, and a chain without a loop can pass very many names. So the bound on a
+  chain is the number of all names (`Name.all`, which is finite since a name has at most 255 octets), and the
+  names that a request can be for are all names (`Database.spellings`). Nothing computes these numbers: the
+  statement only says that some limit is enough.
+- The name server follows at most as many aliases as it holds CNAME and DNAME records, so it may stop early on a
+  long chain, with a CNAME record last. The resolver then asks for that name, as it does after every alias.
+- `Database.NoName` has one more condition for a name that does not exist: no DNAME record of the zone leads from
+  it to another name. A name that a DNAME record would make too long is such a name, and its lookup gives a name
+  error.
+- The theorems on the end of a chain of CNAME records in one response (RFC 2308, 2.1 and 3, and RFC 6604, 3) are
+  now stated for a name server that holds no DNAME record. With DNAME records they are open: their proof counts
+  the names that an answer passes against the CNAME records of the zones.

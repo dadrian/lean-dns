@@ -60,6 +60,7 @@ def rdataOctets {c : CLASS} : RDATA c → List UInt8
     nameOctets MNAME ++ nameOctets RNAME ++ octets 4 SERIAL ++ octets 4 REFRESH ++ octets 4 RETRY ++
       octets 4 EXPIRE ++ octets 4 MINIMUM
   | .AAAA ADDRESS => octets 16 ADDRESS
+  | .DNAME target => nameOctets target
 
 /-- 4.1.3: the length of the data fits in the 16 bits of RDLENGTH. -/
 theorem rdataOctets_length_lt {c : CLASS} (data : RDATA c) : (rdataOctets data).length < 2 ^ 16 := by
@@ -73,6 +74,7 @@ theorem rdataOctets_length_lt {c : CLASS} (data : RDATA c) : (rdataOctets data).
     simp only [rdataOctets, List.length_append, octets_length]
     omega
   | AAAA => simp [rdataOctets, octets_length]
+  | DNAME name => have := nameOctets_length_le name; simp only [rdataOctets]; omega
 
 /-- 4.1.3: a resource record as octets, without compression: NAME, TYPE, CLASS, TTL, RDLENGTH and RDATA. -/
 def rrOctets (rr : RR) : List UInt8 :=

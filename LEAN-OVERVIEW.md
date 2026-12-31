@@ -1,14 +1,14 @@
 # Lean DNS: overview of the Lean model
 
 The aim is a Lean model of the DNS standards that is enough to resolve a domain name to the addresses a socket
-needs: NS, A, AAAA and CNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
+needs: NS, A, AAAA, CNAME and DNAME records, the name server's algorithm and the resolver's. DNSSEC is left out for now.
 
 **State: the data, the messages, the two algorithms, and the proof of the top-level statement.** Names, resource
 records and zones are transcribed, with what the RFCs require of the records in a zone, and so are the name
 server's algorithm and the resolver's. The octets of a message are too, with compressed names, and the same octets
 are proved to be at most one message. So are the ranking of received data and the forms of a negative answer, which
 the two algorithms do not use yet. The top-level statement is written over the algorithms, with its hypotheses, and
-is proved: none of the 637 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
+is proved: none of the 721 declarations rests on `sorry`. [PROOF-PLAN.md](PROOF-PLAN.md) describes the proof. Its two
 halves are `lookup_sound` in [DNS/Lookup/Safety.lean](DNS/Lookup/Safety.lean), that a lookup which does not fail
 finds exactly the addresses that the zones give, and `algorithm_live` in
 [DNS/Lookup/Liveness.lean](DNS/Lookup/Liveness.lean), that a lookup does not fail when the limit is large enough.
@@ -40,10 +40,12 @@ gives wrong data.
   type A, and for the whole name with the original type only after it has answered for every part.
 - `Database.HasAddress` says what the zones give for a host from the data alone, with no server, message or
   algorithm: delegations are followed down from the root, then aliases, and a wildcard gives its records to the
-  names that it covers (RFC 4592).
+  names that it covers (RFC 4592). An alias is by a CNAME record of the zone, or by the CNAME record that RFC 6672
+  synthesizes from a DNAME record of the zone, for each name below its owner (`Zone.Gives`).
 - `Database.WellFormed` is the hypothesis on the zones. Glue may be any subset of a name server's addresses. Zones
   may need each other's name servers in a circle: a request for the address of a name server starts with a lower
-  counter, so the requests on a circle run out. A loop of aliases is ruled out.
+  counter, so the requests on a circle run out. A loop of aliases is ruled out, also one through DNAME records. No
+  record is below the owner of a DNAME record, and a name owns at most one (RFC 6672, 2.4).
 - `Network.ServesFor` is the hypothesis on the name servers: none holds a zone that is not in the database, and for
   each zone that a lookup of the host needs (`Database.Needs`) the resolver can reach at least one that works. These
   are the zones on the way down to the host and to the names that it is an alias for, and `Network.Reachable` adds
@@ -73,15 +75,17 @@ DNS/
       Algorithms.lean a further part of the module, here the algorithms of the name server and the resolver
                       (Rfc1035/Message.lean is another, with the octets of a message)
       Requirements.lean  what the RFC requires of the algorithms, proved: in Rfc1034, Rfc1035, Rfc1123, Rfc2181,
-                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc8767, Rfc9156, Rfc9471 and Rfc9520
+                      Rfc2308, Rfc3425, Rfc4592, Rfc4697, Rfc5452, Rfc6604, Rfc6672, Rfc8767, Rfc9156, Rfc9471 and
+                      Rfc9520
       Scenario.lean   the example zones, queries and resolution of its section 6, run through the algorithms
-                      (Examples.lean in Rfc4592, Rfc4697, Rfc9156 and Rfc9471 is the same for those texts, and
+                      (Examples.lean in Rfc4592, Rfc4697, Rfc6672, Rfc9156 and Rfc9471 is the same for those texts, and
                       in Rfc9520 it is an example of ours)
       outline.tsv     the numbered clauses of the text, and the steps of its algorithms
       clauses.tsv     a row for each clause: its kind, the Lean names, the departure from the words, and the
                       clauses of other RFCs that amend it or that it amends
     Rfc1035.lean, Rfc1123.lean, Rfc2181.lean, Rfc2308.lean, Rfc3425.lean, Rfc3596.lean, Rfc4343.lean, Rfc4592.lean,
-    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc8020.lean, Rfc8767.lean, Rfc9156.lean, Rfc9471.lean, Rfc9499.lean,
+    Rfc4697.lean, Rfc5452.lean, Rfc6604.lean, Rfc6672.lean, Rfc8020.lean, Rfc8767.lean, Rfc9156.lean, Rfc9471.lean,
+    Rfc9499.lean,
     Rfc9520.lean, Rfc9619.lean, each with its folder
 tools/
   clauses.py          drafts an outline from an RFC's text, and checks a clause table
@@ -174,7 +178,8 @@ to `DNS/RFC`.
 | RFCs | Reason |
 |---|---|
 | 2065, 2535, 3658, 4033, 4034, 4035 | DNSSEC is outside the scope. |
-| 2672, and 6672, which replaces it | DNAME records are outside the scope. An alias here is a CNAME record. |
+| 2672 | RFC 6672, which is transcribed, replaces it. |
+| 3363 | It is about A6 records and the use of DNAME in the reverse tree, which RFC 6672, 4, allows again. Nothing here depends on where a DNAME record is used. |
 | 1101, 1183, 1348, 1876 | They define or use types of records outside the scope. |
 | 8482 | It is about the QTYPE `*`, which a `Question` does not have. |
 | 1982, 1995, 1996, 5936 | Zone transfers are outside the scope, and nothing compares serial numbers. |

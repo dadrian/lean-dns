@@ -12,14 +12,16 @@ open Rfc1034 Resolver
 
 /--
 4: an answer with a response code other than NoError and NXDomain is a failure to refresh the data, and leaves the
-cache as it was: the resolver takes nothing from it and goes on with the other servers.
+cache as it was: the resolver takes nothing from it and goes on with the other servers. YXDOMAIN is the name error
+of a name that a DNAME record would make too long (RFC 6672, 2.2), and the resolver takes it as one.
 -/
 theorem otherRCODE_keepsCache {SNAME : Name} {STYPE : TYPE} {count : Int} {query response : Message}
-    (other : response.Header.RCODE ≠ .NoError ∧ response.Header.RCODE ≠ .NameError) :
+    (other : response.Header.RCODE ≠ .NoError ∧ response.Header.RCODE ≠ .NameError ∧
+      response.Header.RCODE ≠ .YXDomain) :
     analyze SNAME STYPE count query response = .bizarre := by
   unfold analyze
   dsimp only
-  obtain ⟨noError, nameError⟩ := other
+  obtain ⟨noError, nameError, tooLong⟩ := other
   split
   · rfl
   split
@@ -27,6 +29,7 @@ theorem otherRCODE_keepsCache {SNAME : Name} {STYPE : TYPE} {count : Int} {query
   split
   · split
     · exact absurd ‹_› nameError
+    · exact absurd ‹_› tooLong
     · exact absurd ‹_› noError
     · rfl
   · simp [noError]

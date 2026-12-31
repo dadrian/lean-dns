@@ -1,10 +1,10 @@
 clause	kind	leanNames	departure	amendedBy	amends
-1	defined	restart	Of the records that redirect a query, only CNAME is in the scope, so DNAME is left out. The chain of CNAME records in an answer and the name at its end are Rfc2308.IsQNAME.
+1	defined	restart	The chain of CNAME records in an answer and the name at its end are Rfc2308.IsQNAME. It takes no account of DNAME records: the theorems of 3 are proved for a name server that holds none.
 1.1	guidance		
 2	guidance		
 2.1	required	aa_firstCycle	The first owner name in the answer section is the name in the question. The name server is taken to be an authority for a name when the zone that is the nearest ancestor to it, among those that it holds, is authoritative for it (RFC 1034, 4.2), which is where step 3 of RFC 1034, 4.3.2, ends in part a or c.		Rfc1034:4.3.2 Rfc1035:4.1.1
 2.2	omitted		The AD bit belongs to DNSSEC, which is outside the scope.
-3	required	rcode_finalCycle	The final query cycle is the response of the same name server to the query restarted with the name at the end of the CNAME records. The only error of a round in the model is the name error. Left out: a query for the type CNAME, which follows no CNAME record, and a loop of CNAME records, which has no name at its end and at which the name server stops with the RCODE zero.		Rfc1034:4.3.2 Rfc2308:2.1
+3	required	rcode_finalCycle	The final query cycle is the response of the same name server to the query restarted with the name at the end of the CNAME records. The only error of a round in the model is the name error. Proved for a name server that holds no DNAME record: with DNAME records (RFC 6672) the names that an answer passes are not bounded by the number of records, and the theorem is open. YXDOMAIN is then a second error of a round. Left out: a query for the type CNAME, which follows no CNAME record, and a loop of CNAME records, which has no name at its end and at which the name server stops with the RCODE zero.		Rfc1034:4.3.2 Rfc2308:2.1
 4	guidance		
 5	guidance		
 5.1	guidance		

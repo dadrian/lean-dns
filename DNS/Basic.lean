@@ -35,18 +35,22 @@ deriving DecidableEq, Repr
 /-- The name of the root, which is the zero length full name. RFC 1034, 3.1; RFC 2181, 11. -/
 def Name.root : Name := ⟨[], by decide⟩
 
-/-- The types of resource records within the scope so far, by name alone. RFC 1035, 3.2.2; RFC 3596, 2.1. -/
+/--
+The types of resource records within the scope so far, by name alone. RFC 1035, 3.2.2; RFC 3596, 2.1; RFC 6672,
+2.1.
+-/
 inductive TYPE where
-  | A | NS | CNAME | SOA | AAAA
+  | A | NS | CNAME | SOA | AAAA | DNAME
 deriving DecidableEq, Repr
 
-/-- The code of a type. RFC 1035, 3.2.2; RFC 3596, 2.1. -/
+/-- The code of a type. RFC 1035, 3.2.2; RFC 3596, 2.1; RFC 6672, 2.1. -/
 def TYPE.value : TYPE → BitVec 16
   | A => 1
   | NS => 2
   | CNAME => 5
   | SOA => 6
   | AAAA => 28
+  | DNAME => 39
 
 /-- The classes, by name alone. RFC 1034, 3.6; RFC 1035, 3.2.4. -/
 inductive CLASS where
@@ -88,6 +92,8 @@ inductive RDATA : CLASS → Type where
   | SOA {c : CLASS} (MNAME RNAME : Name) (SERIAL REFRESH RETRY EXPIRE MINIMUM : BitVec 32) : RDATA c
   /-- RFC 3596, 2.1 and 2.2. -/
   | AAAA (ADDRESS : BitVec 128) : RDATA .IN
+  /-- RFC 6672, 2.1: the target, which takes the place of the owner at the end of each name below the owner. -/
+  | DNAME {c : CLASS} (target : Name) : RDATA c
 deriving DecidableEq, Repr
 
 /-- The type of the records that carry the data. RFC 1034, 3.6; RFC 1035, 3.2.1. -/
@@ -97,6 +103,7 @@ def RDATA.TYPE {c : CLASS} : RDATA c → DNS.TYPE
   | CNAME .. => .CNAME
   | SOA .. => .SOA
   | AAAA .. => .AAAA
+  | DNAME .. => .DNAME
 
 /--
 A resource record. RFC 1034, 3.6; RFC 1035, 3.2.1: the owner's name, the class, the time to live and the data. The
@@ -142,7 +149,10 @@ inductive OPCODE where
   | STATUS
 deriving DecidableEq, Repr
 
-/-- The response code. RFC 1035, 4.1.1. The values from 6 to 15 are reserved, and have no name here. -/
+/--
+The response code. RFC 1035, 4.1.1, and RFC 2136, 2.2, for the value 6. The other values up to 15 have no name
+here.
+-/
 inductive RCODE where
   /-- No error condition. -/
   | NoError
@@ -156,6 +166,11 @@ inductive RCODE where
   | NotImplemented
   /-- The name server refuses to perform the operation for policy reasons. -/
   | Refused
+  /--
+  A name exists when it should not (RFC 2136, 2.2). Within the scope it is set only for a name that a DNAME record
+  would make too long (RFC 6672, 2.2).
+  -/
+  | YXDomain
 deriving DecidableEq, Repr
 
 /--
